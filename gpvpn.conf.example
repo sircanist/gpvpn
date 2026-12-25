@@ -1,7 +1,6 @@
 # Copy to /etc/gpvpn.conf (root:root, mode 644) and edit.
-HOST="vpn.example.com"
+HOSTS="split.example.com full.example.com"   # allowed VPN addresses
 VPN_USER="you@example.com"      # exactly as shown in "Logged in as ..."
 LOCAL_USER="youruser"           # your Linux username
 #HIP_SCRIPT="/home/youruser/.local/bin/gpvpn"  # default: /usr/bin/gpvpn
-#MODE=portal                    # default: gateway
 #VERSION=6.2.9                  # client version in the openconnect options

@@ -38,5 +38,22 @@ class Encryption(unittest.TestCase):
         self.assertFalse(self.check([]))
 
 
+class Bookmark(unittest.TestCase):
+    def test_links_pick_saved_vpns_only(self):
+        vpns = {"split": {"host": "a.example"}, "full": {"host": "b.example"}}
+        with mock.patch.object(gpvpn, "VPNS", vpns), \
+                mock.patch.object(gpvpn, "connect") as connect:
+            for link, name in (("myvpn://connect", "split"), ("myvpn://full", "full"),
+                               ("myvpn://split/", "split")):
+                gpvpn.bookmark(link)
+                connect.assert_called_with(name)
+            connect.reset_mock()
+            gpvpn.bookmark("myvpn://other")
+            for bad in ("myvpn://evil.example", "myvpn://-x", "myvpn://a/b", "https://x"):
+                with self.assertRaises(SystemExit):
+                    gpvpn.bookmark(bad)
+            connect.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

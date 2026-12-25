@@ -22,11 +22,19 @@ terminal at their first login. Leaving the address empty skips it for good;
 
 ## Use
 
-    gpvpn connect
+Several VPNs can be saved, for example one for split and one for full tunnel:
 
-or bookmark `myvpn://connect`. Both start setup first if it hasn't been done.
+    gpvpn add split split.example.com
+    gpvpn add full full.example.com
+    gpvpn connect full
+
+Each has its own bookmark: `myvpn://split` and `myvpn://full`.
+`myvpn://connect`, or `gpvpn connect` without a name, uses the first one.
+`gpvpn list` shows them. Whether a tunnel is split or full is decided by the
+VPN server, not by the name. Only one can be connected at a time.
+
 Settings are in `~/.config/gpvpn.json`. If login works but openconnect rejects
-it, run `gpvpn setup` again and choose the portal.
+it, add the VPN again with `portal` at the end.
 
 ## Host (HIP) report
 
@@ -42,7 +50,7 @@ Everything reported about the computer is measured. See exactly what is sent:
 
 ## Optional: no sudo password
 
-`gpvpn-root` is a root-owned helper that fixes the server and account, so sudo
+`gpvpn-root` is a root-owned helper that fixes the servers and account, so sudo
 can allow it without allowing openconnect in general. `install-system.sh` puts
 it in `/usr/libexec`; otherwise:
 
@@ -58,8 +66,8 @@ with this line (use the path where the helper is):
 
     youruser ALL=(root) NOPASSWD: /usr/libexec/gpvpn-root
 
-`gpvpn` uses the helper once `/etc/gpvpn.conf` exists. The server and mode there
-must match the ones given to `gpvpn setup`. Any program running as you can then
+`gpvpn` uses the helper once `/etc/gpvpn.conf` exists. `HOSTS` there
+must list every VPN address you use. Any program running as you can then
 start this VPN, but only with a valid login cookie for it.
 
 ## Notes

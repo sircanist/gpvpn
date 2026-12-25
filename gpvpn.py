@@ -2,13 +2,16 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 """GlobalProtect SAML login in your normal browser, then plain openconnect.
 
-  gpvpn setup [HOST [CLIENT_VERSION]]  save your VPN settings; asks if left out
-  gpvpn connect [HOST]                 log in and connect (sets up first if needed)
-  gpvpn hip                            show the host report that would be sent
+  gpvpn setup                      add VPNs step by step
+  gpvpn add NAME HOST [portal]     add or change one, such as: add split vpn1.example.com
+  gpvpn remove NAME
+  gpvpn list
+  gpvpn connect [NAME]             log in and connect; the first VPN if left out
+  gpvpn hip                        show the host report that would be sent
 
-Needs only Python 3 and openconnect. The bookmark link is myvpn://connect.
+Needs only Python 3 and openconnect. Bookmark links are myvpn://NAME.
 
-The client identifies itself as GlobalProtect CLIENT_VERSION. Everything the
+The client identifies itself as GlobalProtect, with the version set in setup. Everything the
 host report says about this computer is measured, never assumed.
 """
 import base64, http.server, json, os, pwd, re, secrets, shutil, socket, struct, subprocess
@@ -28,6 +31,7 @@ ME = Path(__file__).resolve()
 # Installed by the system image: read-only, launchers are already in place
 SYSTEM = ME.is_relative_to("/usr") and not ME.is_relative_to("/usr/local")
 HOST_RE = r"[A-Za-z0-9][A-Za-z0-9.-]*(:\d+)?"
+NAME_RE = r"[a-z0-9][a-z0-9-]{0,30}"
 VERSION_RE = r"[0-9][0-9.-]*"
 CONFIG = Path(pwd.getpwuid(os.getuid()).pw_dir) / ".config/gpvpn.json"
 DEFAULT_VERSION = "5.1.5-8"  # openconnect 9.12's own default
@@ -38,8 +42,8 @@ def b64(text):
     return base64.b64decode(text + "=" * (-len(text) % 4)).decode()
 
 
-def prelogin(host):
-    path = "global-protect" if PORTAL else "ssl-vpn"
+def prelogin(host, portal):
+    path = "global-protect" if portal else "ssl-vpn"
     data = urllib.parse.urlencode({
         "tmp": "tmp", "clientVer": "4100", "clientos": "Linux",
         "default-browser": "1", "cas-support": "yes"}).encode()
@@ -149,7 +153,12 @@ def receive(s, deadline):
                 print("Ignored an invalid login link; still waiting...")
 
 
-def connect(host):
+def connect(name):
+    vpn = VPNS[name]
+    host, portal = vpn["host"], vpn.get("portal", False)
+    if out("pgrep", "-x", "openconnect"):
+        sys.exit("A VPN is already connected. Press Ctrl+C in its window first.")
+    print(f"Connecting to {name} ({host})")
     if not shutil.which("openconnect", path=os.environ["PATH"] + ":/usr/sbin"):
         sys.exit("openconnect is not installed")
     if not os.access(__file__, os.X_OK):
@@ -163,7 +172,7 @@ def connect(host):
         os.umask(old)
         s.listen(1)
         try:
-            web = open_login(*prelogin(host))
+            web = open_login(*prelogin(host, portal))
             print("Waiting for you to log in in the browser (5 minutes)...")
             user, kind, cookie = receive(s, time.monotonic() + 300)
         finally:  # both listeners are gone before the VPN starts
@@ -172,8 +181,9 @@ def connect(host):
                 web.shutdown()
                 web.server_close()
     print(f"Logged in as {user}. Starting openconnect; Ctrl+C disconnects.")
+    mode = "portal" if portal else "gateway"
     cmd = ["sudo", "openconnect", "--protocol=gp", f"--user={user}",
-           f"--usergroup={'portal' if PORTAL else 'gateway'}:{kind}",
+           f"--usergroup={mode}:{kind}",
            "--os=linux-64", f"--version-string={VERSION}",
            # host report: run as you, not as root
            f"--csd-user={pwd.getpwuid(os.getuid()).pw_name}",
@@ -182,7 +192,7 @@ def connect(host):
     if os.path.exists(WRAPPER_CONF):
         for wrapper in WRAPPERS:
             if os.access(wrapper, os.X_OK):
-                cmd = ["sudo", wrapper, kind]
+                cmd = ["sudo", wrapper, kind, host, mode]
                 break
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE, text=True)
     p.stdin.write(cookie + "\n")
@@ -325,14 +335,16 @@ def hip_wrapper(args):
 
 
 def load():
-    """(Re)read the user's settings."""
-    global SETTINGS, VERSION, PORTAL
+    """(Re)read the user's settings. VPNS keeps its order; the first is the default."""
+    global VPNS, VERSION
     try:
-        SETTINGS = json.loads(CONFIG.read_text())
+        c = json.loads(CONFIG.read_text())
     except FileNotFoundError:
-        SETTINGS = {}
-    VERSION = SETTINGS.get("version", DEFAULT_VERSION)
-    PORTAL = os.environ.get("GPVPN_PORTAL", "1" if SETTINGS.get("portal") else "0") == "1"
+        c = {}
+    VPNS = c.get("vpns", {})
+    if "host" in c:  # format of the first version
+        VPNS = {"vpn": {"host": c["host"], "portal": c.get("portal", False)}}
+    VERSION = c.get("version", DEFAULT_VERSION)
 
 
 def ask(question, pattern, default=""):
@@ -344,31 +356,68 @@ def ask(question, pattern, default=""):
         print("That doesn't look right, please try again.")
 
 
-def save(settings):
+def save():
     CONFIG.parent.mkdir(parents=True, exist_ok=True)
-    CONFIG.write_text(json.dumps(settings) + "\n")
-    load()
+    CONFIG.write_text(json.dumps({"version": VERSION, "vpns": VPNS}, indent=2) + "\n")
 
 
-def setup(host=None, version=None):
-    portal = PORTAL
-    if not host:
-        if not sys.stdin.isatty():
-            sys.exit("Not set up yet. Run: gpvpn setup")
-        print("GlobalProtect VPN setup\n")
-        host = ask("VPN address, such as vpn.example.com (empty to skip)",
-                   HOST_RE, SETTINGS.get("host", ""))
-        if not host:
-            save({"skipped": True})
-            print("Skipped. Run 'gpvpn setup' whenever you need it.")
-            return
-        version = ask("GlobalProtect client version to report", VERSION_RE, VERSION)
-        yes = ask("Log in to the portal instead of the gateway? Usually no (y/n)",
-                  "[yYnN]", "y" if portal else "n")
-        portal = yes in "yY"
-    save({"host": host, "version": version or VERSION, "portal": portal})
+def show():
+    if not VPNS:
+        print("No VPNs yet. Run: gpvpn setup")
+    for i, (name, v) in enumerate(VPNS.items()):
+        print(f"{name:12} {v['host']}{' (portal)' if v.get('portal') else ''}"
+              f"   myvpn://{name}{'   default' if i == 0 else ''}")
+
+
+def add(name, host, mode="gateway"):
+    if name == "connect":
+        sys.exit("'connect' is reserved, please use another name")
+    VPNS[name] = {"host": host, "portal": mode == "portal"}
+    save()
     register()
-    print("Done. Connect with 'gpvpn connect', or bookmark this in Firefox: myvpn://connect")
+    show()
+
+
+def remove(name):
+    if not VPNS.pop(name, None):
+        sys.exit(f"No VPN named {name}")
+    save()
+    show()
+
+
+def setup():
+    global VERSION
+    if not sys.stdin.isatty():
+        sys.exit("Not set up yet. Run: gpvpn setup")
+    print("GlobalProtect VPN setup\n")
+    if VPNS:
+        show()
+        print()
+    start = len(VPNS)
+    while True:
+        host = ask("VPN address, such as vpn.example.com (empty to "
+                   f"{'finish' if VPNS else 'skip'})", HOST_RE)
+        if not host:
+            break
+        name = ask("Short name for it, such as split or full", f"(?!connect$){NAME_RE}",
+                   "" if VPNS else "vpn")
+        if not name:
+            print("It needs a name; not added.")
+            continue
+        if len(VPNS) == start == 0:
+            VERSION = ask("GlobalProtect client version to report", VERSION_RE, VERSION)
+        portal = ask("Log in to the portal instead of the gateway? Usually no (y/n)",
+                     "[yYnN]", "n") in "yY"
+        VPNS[name] = {"host": host, "portal": portal}
+        save()
+        print()
+    save()  # also records a skip, so first login asks only once
+    if not VPNS:
+        print("Skipped. Run 'gpvpn setup' whenever you need it.")
+        return
+    register()
+    print("\nDone. Bookmark these links in Firefox:")
+    show()
 
 
 def register():
@@ -386,7 +435,7 @@ def register():
         ME.chmod(ME.stat().st_mode & ~0o022 | 0o700)
         apps.mkdir(parents=True, exist_ok=True)
         term = bool(shutil.which("ptyxis"))
-        start = f"{'ptyxis --new-window -- ' if term else ''}{ME} bookmark"
+        start = f"{'ptyxis --new-window -- ' if term else ''}{ME} bookmark %u"
         for (name, scheme), title, cmd, terminal in zip(
                 names, ("Connect VPN", "VPN login callback"),
                 (start, f"{ME} %u"), (not term, False)):
@@ -401,11 +450,25 @@ def register():
                         f"x-scheme-handler/{scheme}"], check=True)
 
 
-def connect_or_setup(host=None):
-    if not host and not SETTINGS.get("host"):
+def connect_or_setup(name=None):
+    if not VPNS:
         setup()
-    host = host or SETTINGS.get("host")
-    return connect(host) if host else 1
+        if not VPNS:
+            return 1
+    name = name or next(iter(VPNS))
+    if name not in VPNS:
+        print(f"No VPN named {name}. These are set up:")
+        show()
+        return 1
+    return connect(name)
+
+
+def bookmark(link="myvpn://connect"):
+    """A link can only pick one of the saved VPNs, never give an address."""
+    m = re.fullmatch(f"myvpn:(?://)?({NAME_RE})/?", link)
+    if not m:
+        sys.exit("That link isn't valid")
+    return connect_or_setup(None if m[1] == "connect" else m[1])
 
 
 def pause(run):
@@ -445,15 +508,23 @@ def main():
         hip_wrapper(a)
     elif a == ["hip"]:
         print(hip_report())
-    elif a == ["bookmark"]:
-        pause(connect_or_setup)
+    elif a == ["list"]:
+        show()
+    elif a == ["setup"]:
+        setup()
+    elif cmd == "bookmark" and len(args) <= 1:
+        pause(lambda: bookmark(*args))
     elif a == ["first-setup"]:
         pause(setup)
     elif a == ["first-login"]:
         first_login()
-    elif (cmd in ("setup", "connect") and len(args) <= (2 if cmd == "setup" else 1)
-          and all(map(re.fullmatch, (HOST_RE, VERSION_RE), args))):
-        sys.exit(setup(*args) if cmd == "setup" else connect_or_setup(*args))
+    elif (cmd == "add" and len(args) in (2, 3)
+          and all(map(re.fullmatch, (NAME_RE, HOST_RE, "portal|gateway"), args))):
+        add(*args)
+    elif cmd == "remove" and len(args) == 1:
+        remove(*args)
+    elif cmd == "connect" and len(args) <= 1:
+        sys.exit(connect_or_setup(*args))
     else:
         sys.exit(__doc__)
 

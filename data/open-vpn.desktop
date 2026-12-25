@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
 Name=Connect VPN
-Exec=ptyxis --new-window -- /usr/bin/gpvpn bookmark
+Exec=ptyxis --new-window -- /usr/bin/gpvpn bookmark %u
 Icon=network-vpn
 MimeType=x-scheme-handler/myvpn;
