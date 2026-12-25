@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=VPN login callback
+Exec=/usr/bin/gpvpn %u
+NoDisplay=true
+MimeType=x-scheme-handler/globalprotectcallback;

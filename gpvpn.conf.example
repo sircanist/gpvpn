@@ -2,6 +2,6 @@
 HOST="vpn.example.com"
 VPN_USER="you@example.com"      # exactly as shown in "Logged in as ..."
 LOCAL_USER="youruser"           # your Linux username
-HIP_SCRIPT="/home/youruser/.local/bin/gpvpn.py"
+#HIP_SCRIPT="/home/youruser/.local/bin/gpvpn"  # default: /usr/bin/gpvpn
 #MODE=portal                    # default: gateway
 #VERSION=6.2.9                  # client version in the openconnect options

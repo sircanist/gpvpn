@@ -9,27 +9,31 @@ including the host report. The tunnel itself and AlmaLinux are untested.
 
 ## Install
 
-On AlmaLinux 10, openconnect comes from EPEL:
+**For one user.** openconnect comes from EPEL on AlmaLinux 10
+(`sudo dnf install epel-release`, then `sudo dnf install openconnect`). Then:
 
-    sudo dnf install epel-release
-    sudo dnf install openconnect
+    install -Dm 755 gpvpn.py ~/.local/bin/gpvpn
+    ~/.local/bin/gpvpn setup
 
-Then, from this repo:
+**In a system image.** Install openconnect and `ptyxis`, then run
+`install-system.sh` as root during the build. Each user is offered setup in a
+terminal at their first login. Leaving the address empty skips it for good;
+`gpvpn setup` brings it back.
 
-    install -Dm 755 gpvpn.py ~/.local/bin/gpvpn.py
-    ~/.local/bin/gpvpn.py install vpn.example.com 6.2.9
-    ~/.local/bin/gpvpn.py connect vpn.example.com
+## Use
 
-`6.2.9` is the client version to report. Once connecting works, bookmark
-`myvpn://connect`. If login works but openconnect rejects it, run the install
-step with `GPVPN_PORTAL=1` in front.
+    gpvpn connect
+
+or bookmark `myvpn://connect`. Both start setup first if it hasn't been done.
+Settings are in `~/.config/gpvpn.json`. If login works but openconnect rejects
+it, run `gpvpn setup` again and choose the portal.
 
 ## Host (HIP) report
 
 The client identifies itself as GlobalProtect; get your VPN admin's approval.
 Everything reported about the computer is measured. See exactly what is sent:
 
-    ~/.local/bin/gpvpn.py hip
+    gpvpn hip
 
 - Only ClamAV is detected as antivirus.
 - Missing patches are not reported.
@@ -39,21 +43,24 @@ Everything reported about the computer is measured. See exactly what is sent:
 ## Optional: no sudo password
 
 `gpvpn-root` is a root-owned helper that fixes the server and account, so sudo
-can allow it without allowing openconnect in general:
+can allow it without allowing openconnect in general. `install-system.sh` puts
+it in `/usr/libexec`; otherwise:
 
     sudo install -o root -g root -m 755 gpvpn-root /usr/local/sbin/gpvpn-root
+
+Then create its settings and the sudo rule:
+
     sudo install -o root -g root -m 644 gpvpn.conf.example /etc/gpvpn.conf
     sudoedit /etc/gpvpn.conf
     sudo visudo -f /etc/sudoers.d/gpvpn
 
-with this line:
+with this line (use the path where the helper is):
 
-    youruser ALL=(root) NOPASSWD: /usr/local/sbin/gpvpn-root
+    youruser ALL=(root) NOPASSWD: /usr/libexec/gpvpn-root
 
-`gpvpn.py` uses the helper whenever it is installed. The server and mode in
-`/etc/gpvpn.conf` must match the ones given to `gpvpn.py install`.
-Any program running as you can then start this VPN, but only with a valid
-login cookie for it.
+`gpvpn` uses the helper once `/etc/gpvpn.conf` exists. The server and mode there
+must match the ones given to `gpvpn setup`. Any program running as you can then
+start this VPN, but only with a valid login cookie for it.
 
 ## Notes
 
@@ -67,4 +74,4 @@ login cookie for it.
 
 ## License
 
-GPL-3.0-or-later. See [LICENSE](LICENSE).
+LGPL-3.0-or-later. See [LICENSE](LICENSE) and [COPYING](COPYING).

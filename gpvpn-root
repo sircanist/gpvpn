@@ -1,5 +1,5 @@
 #!/bin/bash -p
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: LGPL-3.0-or-later
 # Root-owned helper so sudo can allow this one VPN without a password.
 # usage: gpvpn-root COOKIE_TYPE   (login cookie on stdin)
 # Settings come from /etc/gpvpn.conf, which must be writable by root only.
@@ -7,12 +7,13 @@ set -eu
 CONF=/etc/gpvpn.conf
 MODE=gateway
 VERSION=5.1.5-8
+HIP_SCRIPT=/usr/bin/gpvpn
 
 if [ "$(stat -Lc '%u' "$CONF")" != 0 ] || [ -n "$(find -L "$CONF" -perm /022)" ]; then
   echo "$CONF must be owned by root and writable only by root" >&2; exit 1
 fi
 . "$CONF"
-: "${HOST:?}" "${VPN_USER:?}" "${LOCAL_USER:?}" "${HIP_SCRIPT:?}"
+: "${HOST:?}" "${VPN_USER:?}" "${LOCAL_USER:?}"
 
 [ "$#" -eq 1 ] && [ "${SUDO_USER:-}" = "$LOCAL_USER" ] ||
   { echo "Not allowed" >&2; exit 1; }

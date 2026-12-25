@@ -1,14 +1,12 @@
 #!/usr/bin/python3 -I
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """GlobalProtect SAML login in your normal browser, then plain openconnect.
 
-  gpvpn.py install HOST [CLIENT_VERSION]   save settings, register the bookmark
-                                           link (myvpn://connect)
-  gpvpn.py connect HOST                    log in and connect
-  gpvpn.py hip                             show the host report that would be sent
+  gpvpn setup [HOST [CLIENT_VERSION]]  save your VPN settings; asks if left out
+  gpvpn connect [HOST]                 log in and connect (sets up first if needed)
+  gpvpn hip                            show the host report that would be sent
 
-Needs only Python 3 and openconnect. Run install with GPVPN_PORTAL=1 set to log
-in to the portal instead of the gateway.
+Needs only Python 3 and openconnect. The bookmark link is myvpn://connect.
 
 The client identifies itself as GlobalProtect CLIENT_VERSION. Everything the
 host report says about this computer is measured, never assumed.
@@ -23,14 +21,16 @@ from pathlib import Path
 SCHEME = "globalprotectcallback:"
 RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
 SOCK = os.path.join(RUNTIME, "gpvpn.sock")
-WRAPPER = "/usr/local/sbin/gpvpn-root"  # optional, see README
+# Optional root helper, used once /etc/gpvpn.conf exists (see README)
+WRAPPERS = ("/usr/local/sbin/gpvpn-root", "/usr/libexec/gpvpn-root")
+WRAPPER_CONF = "/etc/gpvpn.conf"
+ME = Path(__file__).resolve()
+# Installed by the system image: read-only, launchers are already in place
+SYSTEM = ME.is_relative_to("/usr") and not ME.is_relative_to("/usr/local")
+HOST_RE = r"[A-Za-z0-9][A-Za-z0-9.-]*(:\d+)?"
+VERSION_RE = r"[0-9][0-9.-]*"
 CONFIG = Path(pwd.getpwuid(os.getuid()).pw_dir) / ".config/gpvpn.json"
-try:
-    SETTINGS = json.loads(CONFIG.read_text())
-except FileNotFoundError:
-    SETTINGS = {}
-VERSION = SETTINGS.get("version", "5.1.5-8")  # openconnect 9.12's own default
-PORTAL = os.environ.get("GPVPN_PORTAL", "1" if SETTINGS.get("portal") else "0") == "1"
+DEFAULT_VERSION = "5.1.5-8"  # openconnect 9.12's own default
 
 
 def b64(text):
@@ -153,7 +153,7 @@ def connect(host):
     if not shutil.which("openconnect", path=os.environ["PATH"] + ":/usr/sbin"):
         sys.exit("openconnect is not installed")
     if not os.access(__file__, os.X_OK):
-        sys.exit("Run the install step first (the script must be executable)")
+        sys.exit(f"{ME} must be executable: run setup first")
     if os.path.exists(SOCK):
         os.unlink(SOCK)
     web = None
@@ -177,10 +177,13 @@ def connect(host):
            "--os=linux-64", f"--version-string={VERSION}",
            # host report: run as you, not as root
            f"--csd-user={pwd.getpwuid(os.getuid()).pw_name}",
-           f"--csd-wrapper={Path(__file__).resolve()}",
+           f"--csd-wrapper={ME}",
            "--passwd-on-stdin", host]
-    if os.access(WRAPPER, os.X_OK):
-        cmd = ["sudo", WRAPPER, kind]
+    if os.path.exists(WRAPPER_CONF):
+        for wrapper in WRAPPERS:
+            if os.access(wrapper, os.X_OK):
+                cmd = ["sudo", wrapper, kind]
+                break
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE, text=True)
     p.stdin.write(cookie + "\n")
     p.stdin.close()
@@ -321,52 +324,144 @@ def hip_wrapper(args):
                      o.get("--client-ipv6", ""), o["--md5"]))
 
 
-def install(host, version=VERSION):
-    me = Path(__file__).resolve()
-    if re.search(r'[\s"\\%$`]', str(me)):
-        sys.exit("Move this script to a path without spaces or symbols first")
-    me.chmod(me.stat().st_mode & ~0o022 | 0o700)
+def load():
+    """(Re)read the user's settings."""
+    global SETTINGS, VERSION, PORTAL
+    try:
+        SETTINGS = json.loads(CONFIG.read_text())
+    except FileNotFoundError:
+        SETTINGS = {}
+    VERSION = SETTINGS.get("version", DEFAULT_VERSION)
+    PORTAL = os.environ.get("GPVPN_PORTAL", "1" if SETTINGS.get("portal") else "0") == "1"
+
+
+def ask(question, pattern, default=""):
+    while True:
+        text = input(f"{question}{f' [{default}]' if default else ''}: ").strip() or default
+        text = re.sub(r"^https?://|/.*$", "", text)
+        if not text or re.fullmatch(pattern, text):
+            return text
+        print("That doesn't look right, please try again.")
+
+
+def save(settings):
     CONFIG.parent.mkdir(parents=True, exist_ok=True)
-    CONFIG.write_text(json.dumps({"version": version, "portal": PORTAL}) + "\n")
+    CONFIG.write_text(json.dumps(settings) + "\n")
+    load()
+
+
+def setup(host=None, version=None):
+    portal = PORTAL
+    if not host:
+        if not sys.stdin.isatty():
+            sys.exit("Not set up yet. Run: gpvpn setup")
+        print("GlobalProtect VPN setup\n")
+        host = ask("VPN address, such as vpn.example.com (empty to skip)",
+                   HOST_RE, SETTINGS.get("host", ""))
+        if not host:
+            save({"skipped": True})
+            print("Skipped. Run 'gpvpn setup' whenever you need it.")
+            return
+        version = ask("GlobalProtect client version to report", VERSION_RE, VERSION)
+        yes = ask("Log in to the portal instead of the gateway? Usually no (y/n)",
+                  "[yYnN]", "y" if portal else "n")
+        portal = yes in "yY"
+    save({"host": host, "version": version or VERSION, "portal": portal})
+    register()
+    print("Done. Connect with 'gpvpn connect', or bookmark this in Firefox: myvpn://connect")
+
+
+def register():
+    """Make myvpn:// and the login link open this script."""
     apps = Path.home() / ".local/share/applications"
-    apps.mkdir(parents=True, exist_ok=True)
-    run = f"/usr/bin/python3 -I {me}"
-    term = bool(shutil.which("ptyxis"))
-    start = f"{'ptyxis --new-window -- ' if term else ''}{run} connect {host}"
-    for name, title, cmd, terminal, scheme in (
-            ("open-vpn", "Connect VPN", start, not term, "myvpn"),
-            ("gpvpn-callback", "VPN login callback", f"{run} %u", False, SCHEME[:-1])):
-        (apps / f"{name}.desktop").write_text(
-            f"[Desktop Entry]\nType=Application\nName={title}\nExec={cmd}\n"
-            f"Terminal={str(terminal).lower()}\nNoDisplay=true\n"
-            f"MimeType=x-scheme-handler/{scheme};\n")
-    subprocess.run(["update-desktop-database", str(apps)], check=True)
-    for name, scheme in (("open-vpn", "myvpn"), ("gpvpn-callback", SCHEME[:-1])):
+    names = (("open-vpn", "myvpn"), ("gpvpn-callback", SCHEME[:-1]))
+    if SYSTEM:  # drop launchers of an older copy in the home folder
+        for name, _ in names:
+            f = apps / f"{name}.desktop"
+            if f.exists() and "gpvpn" in f.read_text():
+                f.unlink()
+    else:
+        if re.search(r'[\s"\\%$`]', str(ME)):
+            sys.exit("Move this script to a path without spaces or symbols first")
+        ME.chmod(ME.stat().st_mode & ~0o022 | 0o700)
+        apps.mkdir(parents=True, exist_ok=True)
+        term = bool(shutil.which("ptyxis"))
+        start = f"{'ptyxis --new-window -- ' if term else ''}{ME} bookmark"
+        for (name, scheme), title, cmd, terminal in zip(
+                names, ("Connect VPN", "VPN login callback"),
+                (start, f"{ME} %u"), (not term, False)):
+            (apps / f"{name}.desktop").write_text(
+                f"[Desktop Entry]\nType=Application\nName={title}\nExec={cmd}\n"
+                f"Terminal={str(terminal).lower()}\nNoDisplay=true\n"
+                f"MimeType=x-scheme-handler/{scheme};\n")
+    if apps.is_dir():
+        subprocess.run(["update-desktop-database", str(apps)], check=True)
+    for name, scheme in names:
         subprocess.run(["xdg-mime", "default", f"{name}.desktop",
                         f"x-scheme-handler/{scheme}"], check=True)
-    print("Done. Bookmark this in Firefox: myvpn://connect")
+
+
+def connect_or_setup(host=None):
+    if not host and not SETTINGS.get("host"):
+        setup()
+    host = host or SETTINGS.get("host")
+    return connect(host) if host else 1
+
+
+def pause(run):
+    """For windows opened by a launcher: keep errors readable."""
+    try:
+        code = run()
+    except SystemExit as e:
+        code = e.code
+        if isinstance(code, str):
+            print(code)
+    except Exception as e:
+        code = f"{type(e).__name__}: {e}"
+        print(code)
+    if code:
+        input("Press Enter to close this window.")
+
+
+def first_login():
+    """Autostarted by the system image: offer setup once per user."""
+    if (CONFIG.exists() or not 1000 <= os.getuid() < 60000
+            or "rd.live" in Path("/proc/cmdline").read_text()):
+        return
+    os.execvp("ptyxis", ["ptyxis", "--new-window", "--", str(ME), "first-setup"])
 
 
 def main():
     a = sys.argv[1:]
-    if len(a) == 1 and a[0].startswith(SCHEME):
+    cmd, args = (a[0], a[1:]) if a else ("", [])
+    if len(a) == 1 and cmd.startswith(SCHEME):
         with socket.socket(socket.AF_UNIX) as c:
             try:
                 c.connect(SOCK)
-                c.sendall(a[0].encode())
+                c.sendall(cmd.encode())
             except OSError:
                 sys.exit("No VPN login is waiting")
-    elif a == ["hip"]:
-        print(hip_report())
     elif "--md5" in a:
         hip_wrapper(a)
-    elif (len(a) in (2, 3) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]*(:\d+)?", a[1])
-          and (len(a) == 2 or a[0] == "install" and re.fullmatch(r"[0-9][0-9.-]*", a[2]))
-          and a[0] in ("connect", "install")):
-        sys.exit({"connect": connect, "install": install}[a[0]](*a[1:]))
+    elif a == ["hip"]:
+        print(hip_report())
+    elif a == ["bookmark"]:
+        pause(connect_or_setup)
+    elif a == ["first-setup"]:
+        pause(setup)
+    elif a == ["first-login"]:
+        first_login()
+    elif (cmd in ("setup", "connect") and len(args) <= (2 if cmd == "setup" else 1)
+          and all(map(re.fullmatch, (HOST_RE, VERSION_RE), args))):
+        sys.exit(setup(*args) if cmd == "setup" else connect_or_setup(*args))
     else:
         sys.exit(__doc__)
 
 
+load()
+
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (KeyboardInterrupt, EOFError):
+        sys.exit("\nCancelled")
