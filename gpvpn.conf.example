@@ -3,4 +3,4 @@ HOSTS="split.example.com full.example.com"   # allowed VPN addresses
 VPN_USER="you@example.com"      # exactly as shown in "Logged in as ..."
 LOCAL_USER="youruser"           # your Linux username
 #HIP_SCRIPT="/home/youruser/.local/bin/gpvpn"  # default: /usr/bin/gpvpn
-#VERSION=6.2.9                  # client version in the openconnect options
+#VERSION=6.3.3-619              # keep the same as in gpvpn setup

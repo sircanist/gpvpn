@@ -42,10 +42,14 @@ Everything reported about the computer is measured. See exactly what is sent:
 
     gpvpn hip
 
-- Only ClamAV is detected as antivirus.
+- Cortex XDR and ClamAV are detected; other security software is not.
+  For Cortex XDR, "real-time protection" means its main process is running:
+  its own status command needs root. The product and vendor names are not
+  confirmed against an official client's report yet.
 - Missing patches are not reported.
-- openconnect 9.12 always sends app version `5.1.5-8` when connecting. The
-  chosen version appears only in the host report.
+- The client version is in the host report only. openconnect 9.12 always sends
+  user agent `PAN GlobalProtect`, app version `5.1.5-8` and OS version
+  `linux-64`, and ignores its own `--useragent` option for GlobalProtect.
 
 ## Optional: no sudo password
 

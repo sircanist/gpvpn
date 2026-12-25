@@ -38,6 +38,12 @@ class Encryption(unittest.TestCase):
         self.assertFalse(self.check([]))
 
 
+class CortexXdr(unittest.TestCase):
+    def test_absent(self):
+        with mock.patch.object(gpvpn.Path, "is_dir", return_value=False):
+            self.assertIsNone(gpvpn.cortex_xdr())
+
+
 class Bookmark(unittest.TestCase):
     def test_links_pick_saved_vpns_only(self):
         vpns = {"split": {"host": "a.example"}, "full": {"host": "b.example"}}
