@@ -396,7 +396,7 @@ def setup():
     start = len(VPNS)
     while True:
         host = ask("VPN address, such as vpn.example.com (empty to "
-                   f"{'finish' if VPNS else 'skip'})", HOST_RE)
+                   f"{'finish' if VPNS else 'cancel'})", HOST_RE)
         if not host:
             break
         name = ask("Short name for it, such as split or full", f"(?!connect$){NAME_RE}",
@@ -411,9 +411,8 @@ def setup():
         VPNS[name] = {"host": host, "portal": portal}
         save()
         print()
-    save()  # also records a skip, so first login asks only once
     if not VPNS:
-        print("Skipped. Run 'gpvpn setup' whenever you need it.")
+        print("Nothing saved.")
         return
     register()
     print("\nDone. Bookmark these links in Firefox:")
@@ -486,14 +485,6 @@ def pause(run):
         input("Press Enter to close this window.")
 
 
-def first_login():
-    """Autostarted by the system image: offer setup once per user."""
-    if (CONFIG.exists() or not 1000 <= os.getuid() < 60000
-            or "rd.live" in Path("/proc/cmdline").read_text()):
-        return
-    os.execvp("ptyxis", ["ptyxis", "--new-window", "--", str(ME), "first-setup"])
-
-
 def main():
     a = sys.argv[1:]
     cmd, args = (a[0], a[1:]) if a else ("", [])
@@ -514,10 +505,6 @@ def main():
         setup()
     elif cmd == "bookmark" and len(args) <= 1:
         pause(lambda: bookmark(*args))
-    elif a == ["first-setup"]:
-        pause(setup)
-    elif a == ["first-login"]:
-        first_login()
     elif (cmd == "add" and len(args) in (2, 3)
           and all(map(re.fullmatch, (NAME_RE, HOST_RE, "portal|gateway"), args))):
         add(*args)

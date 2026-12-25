@@ -1,7 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=VPN setup
-Comment=Offers VPN setup once, until ~/.config/gpvpn.json exists
-Exec=/usr/bin/gpvpn first-login
-OnlyShowIn=GNOME;
-NoDisplay=true
