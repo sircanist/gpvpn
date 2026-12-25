@@ -64,3 +64,7 @@ login cookie for it.
 ## Tests
 
     python3 -m unittest discover tests
+
+## License
+
+GPL-3.0-or-later. See [LICENSE](LICENSE).

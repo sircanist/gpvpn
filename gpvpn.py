@@ -1,4 +1,5 @@
 #!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
 """GlobalProtect SAML login in your normal browser, then plain openconnect.
 
   gpvpn.py install HOST [CLIENT_VERSION]   save settings, register the bookmark
