@@ -55,7 +55,10 @@ Everything reported about the computer is measured. See exactly what is sent:
 
 To iterate on what the VPN's HIP check accepts, put overrides in a root-owned
 `/etc/gpvpn-hip.conf` (see `gpvpn-hip.conf.example`). Any field set there
-replaces the measured one; everything else stays measured. It applies to both
+replaces the measured one; everything else stays measured. Anti-malware entries take the form `NAME | VENDOR | VERSION | RUNNING | DEFVER
+| ENGVER` (the last two optional) and are emitted with the same attribute shape
+GlobalProtect-openconnect uses, so you can reproduce its products and values
+(SentinelOne, Microsoft Defender ATP, ClamAV, Bitdefender). It applies to both
 `gpvpn hip` and `gpvpn connect`, and whenever any override is active gpvpn
 prints a line to the terminal naming how many fields were overridden, so an
 override file is never in effect unnoticed. Only root can edit the file.

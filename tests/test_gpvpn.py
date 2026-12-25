@@ -49,13 +49,13 @@ class HipOverrides(unittest.TestCase):
         self.assertEqual(ov["client-version"], "6.3.3-619")
         self.assertEqual(ov["disk-encryption"], "encrypted")
         self.assertEqual(ov["anti-malware"], [
-            ["Cortex XDR", "Palo Alto Networks, Inc.", "8.9.0", "yes"],
-            ["ClamAV", "Cisco", "", ""]])
+            ["Cortex XDR", "Palo Alto Networks, Inc.", "8.9.0", "yes", "", ""],
+            ["ClamAV", "Cisco", "", "", "", ""]])
 
     def test_report_applies_overrides(self):
         ov = {"host-name": "OVHOST", "disk-encryption": "encrypted",
               "firewall": "yes",
-              "anti-malware": [["Cortex XDR", "PAN", "9.9.9", "yes"]]}
+              "anti-malware": [["Cortex XDR", "PAN", "9.9.9", "yes", "", ""]]}
         with mock.patch.object(gpvpn, "hip_overrides", return_value=ov):
             xml = gpvpn.hip_report()
         self.assertIn("OVHOST", xml)
@@ -63,6 +63,15 @@ class HipOverrides(unittest.TestCase):
         self.assertNotIn("unencrypted", xml)
         self.assertIn('version="9.9.9"', xml)
         self.assertIn("<is-enabled>yes</is-enabled>", xml)
+
+    def test_anti_malware_has_yuezk_shape(self):
+        ov = {"anti-malware": [["Sentinel Agent", "SentinelOne", "25.3", "yes", "", ""]]}
+        with mock.patch.object(gpvpn, "hip_overrides", return_value=ov):
+            xml = gpvpn.hip_report()
+        for attr in ('name="Sentinel Agent"', 'vendor="SentinelOne"',
+                     'prodType="3"', 'osType="1"', "datemon=", "dateday=", "dateyear="):
+            self.assertIn(attr, xml)
+        self.assertNotIn("Cortex XDR", xml)
 
 
 class CortexXdr(unittest.TestCase):

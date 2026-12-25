@@ -296,8 +296,8 @@ def parse_hip_overrides(text):
         key, _, value = line.partition("=")
         key, value = key.strip(), value.strip()
         if key == "anti-malware":
-            parts = [p.strip() for p in value.split("|")] + ["", "", "", ""]
-            ov.setdefault("anti-malware", []).append(parts[:4])
+            parts = [p.strip() for p in value.split("|")] + [""] * 6
+            ov.setdefault("anti-malware", []).append(parts[:6])
         elif key:
             ov[key] = value
     return ov
@@ -372,32 +372,35 @@ def hip_report(cookie="", ip="", ipv6="", md5=""):
         return add(add(cats, "entry", name=name), "list")
 
     lst = category("anti-malware")
-    common = {"prodType": "3", "osType": "1", "engver": ""}
+    today = {"datemon": f"{now:%m}", "dateday": f"{now:%d}", "dateyear": f"{now:%Y}"}
+
+    def anti_malware(name, vendor, version, running="yes", defver="", engver="", dates=None):
+        # Same attribute shape as GlobalProtect-openconnect's Linux entries.
+        attrs = {"prodType": "3", "osType": "1", "engver": engver, **(dates or today)}
+        if defver:
+            attrs["defver"] = defver
+        i = product(lst, name, version, vendor, **attrs)
+        add(i, "real-time-protection", running or "yes")
+        add(i, "last-full-scan-time", "n/a")
+
     if "anti-malware" in ov:
-        for name, vendor, ver, running in ov["anti-malware"]:
-            i = product(lst, name, ver, vendor, defver="", **common)
-            add(i, "real-time-protection", running or "yes")
-            add(i, "last-full-scan-time", "n/a")
-        xdr = clam = None
+        for name, vendor, version, running, defver, engver in ov["anti-malware"]:
+            anti_malware(name, vendor, version, running, defver, engver)
     else:
         xdr = cortex_xdr()
         if xdr:
-            i = product(lst, "Cortex XDR", xdr[0], "Palo Alto Networks, Inc.", defver="", **common)
-            add(i, "real-time-protection", xdr[1])
-            add(i, "last-full-scan-time", "n/a")
+            anti_malware("Cortex XDR", "Palo Alto Networks, Inc.", xdr[0], xdr[1])
         # "ClamAV 1.4.3/27850/Thu Dec 24 ...": program, definitions, their date
         clam = re.match(r"ClamAV ([^/\s]+)(?:/(\d+)/(.+))?", out("clamscan", "--version") or "")
         if clam:
-            when = {}
+            dates = None
             try:
                 d = datetime.strptime(" ".join((clam[3] or "").split()), "%a %b %d %H:%M:%S %Y")
-                when = {"dateday": f"{d:%d}", "datemon": f"{d:%m}", "dateyear": f"{d:%Y}"}
+                dates = {"datemon": f"{d:%m}", "dateday": f"{d:%d}", "dateyear": f"{d:%Y}"}
             except ValueError:
                 pass
-            i = product(lst, "ClamAV", clam[1], "Cisco Systems, Inc.", defver=clam[2] or "",
-                        **common, **when)
-            add(i, "real-time-protection", active("clamav-clamonacc.service"))
-            add(i, "last-full-scan-time", "n/a")
+            anti_malware("ClamAV", "Cisco Systems, Inc.", clam[1],
+                         active("clamav-clamonacc.service"), defver=clam[2] or "", dates=dates)
     category("disk-backup")
 
     lst = category("disk-encryption")

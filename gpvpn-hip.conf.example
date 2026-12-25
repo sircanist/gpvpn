@@ -14,7 +14,14 @@
 #firewall = yes                     # or: no
 #patch-management = yes             # or: no
 
-# anti-malware = NAME | VENDOR | VERSION | RUNNING   (RUNNING is yes or no)
-# Fields are separated by "|" because vendor names contain commas.
-# When present, these replace the detected products. Repeat for several.
+# anti-malware = NAME | VENDOR | VERSION | RUNNING | DEFVER | ENGVER
+#   RUNNING is yes or no; DEFVER and ENGVER are optional. Fields use "|"
+#   because vendor names contain commas. The entry gets the same attribute
+#   shape (prodType, osType, date) as GlobalProtect-openconnect's report.
+#   When present, these replace the detected products. Repeat for several.
 #anti-malware = Cortex XDR | Palo Alto Networks, Inc. | 8.9.0 | yes
+# The four products GlobalProtect-openconnect reports on Linux:
+#anti-malware = Sentinel Agent | SentinelOne | 25.3.4.8365 | yes
+#anti-malware = Microsoft Defender ATP | Microsoft Corporation | 101.98.84 | yes | 1.1.24010.10 | 1.1.24010.10
+#anti-malware = ClamAV | Cisco Systems, Inc. | 1.4.3 | no | 27850
+#anti-malware = Bitdefender Endpoint Security Tools | Bitdefender | 7.10.0 | yes | 7.101851 | 7.101851
