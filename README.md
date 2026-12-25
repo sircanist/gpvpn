@@ -74,8 +74,10 @@ you want reported:
 client-version = 6.3.3-619
 os = Linux Ubuntu 24.04.3 LTS
 disk-encryption = encrypted
-firewall = no
 patch-management = yes
+
+firewall = IPTables | IPTables | 1.8.4 | no
+firewall = nftables | The Netfilter Project | 0.9.3 | n/a
 
 anti-malware = Sentinel Agent | SentinelOne | VERSION | yes
 anti-malware = Microsoft Defender ATP | Microsoft Corporation | VERSION | yes | DEFVER | ENGVER
@@ -85,16 +87,12 @@ anti-malware = Bitdefender Endpoint Security Tools | Bitdefender | VERSION | yes
 
 The anti-malware entries come out byte-for-byte like that project's (same
 attributes, `prodType="3"`, `osType="1"`, today's date; SentinelOne without
-`defver`). What still differs, because gpvpn reports these from the real system
-rather than hardcoding them, and HIP checks key on product name and state rather
-than on these versions:
+`defver`). What still differs, because gpvpn reports these from the real system rather than
+hardcoding them (HIP checks key on product name and state, not these versions):
 
 - **disk-encryption** names `cryptsetup` with your installed version, not its
   fixed `2.3.3`, and covers `/` and `/home`, not only `/`. The `enc-state` is
   whatever you set above.
-- **firewall** names `firewalld` (the real firewall on AlmaLinux) with
-  `is-enabled` from the setting above; that project instead lists `IPTables`
-  (`no`) and `nftables` (`n/a`). The firewall product list is not overridable.
 - **patch-management** names `Dandified Yum` with your real `dnf` version, not
   its fixed `4.2.23`; `is-enabled` follows the setting above.
 - **disk-backup** and **data-loss-prevention** are empty in both.

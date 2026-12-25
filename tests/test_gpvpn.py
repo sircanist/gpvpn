@@ -64,6 +64,28 @@ class HipOverrides(unittest.TestCase):
         self.assertIn('version="9.9.9"', xml)
         self.assertIn("<is-enabled>yes</is-enabled>", xml)
 
+    def test_firewall_products_override(self):
+        ov = {"firewall-products": [
+            ["IPTables", "IPTables", "1.8.4", "no"],
+            ["nftables", "The Netfilter Project", "0.9.3", "n/a"]]}
+        with mock.patch.object(gpvpn, "hip_overrides", return_value=ov):
+            xml = gpvpn.hip_report()
+        self.assertIn('name="IPTables"', xml)
+        self.assertIn('name="nftables"', xml)
+        self.assertIn("<is-enabled>n/a</is-enabled>", xml)
+        self.assertNotIn("firewalld", xml)
+
+    def test_firewall_pipe_parses_as_product(self):
+        ov = gpvpn.parse_hip_overrides(
+            "firewall = IPTables | IPTables | 1.8.4 | no\n")
+        self.assertEqual(ov["firewall-products"], [["IPTables", "IPTables", "1.8.4", "no"]])
+        self.assertNotIn("firewall", ov)
+
+    def test_firewall_yes_still_simple(self):
+        ov = gpvpn.parse_hip_overrides("firewall = yes\n")
+        self.assertEqual(ov["firewall"], "yes")
+        self.assertNotIn("firewall-products", ov)
+
     def test_anti_malware_has_yuezk_shape(self):
         ov = {"anti-malware": [["Sentinel Agent", "SentinelOne", "25.3", "yes", "", ""]]}
         with mock.patch.object(gpvpn, "hip_overrides", return_value=ov):

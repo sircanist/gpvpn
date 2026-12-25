@@ -11,7 +11,11 @@
 #domain = corp.example.com
 
 #disk-encryption = encrypted        # or: unencrypted (applies to / and /home)
-#firewall = yes                     # or: no
+#firewall = yes                     # or: no (one firewalld entry)
+# Or list explicit firewall products (repeatable); ENABLED is yes, no or n/a:
+# firewall = NAME | VENDOR | VERSION | ENABLED
+#firewall = IPTables | IPTables | 1.8.4 | no
+#firewall = nftables | The Netfilter Project | 0.9.3 | n/a
 #patch-management = yes             # or: no
 
 # anti-malware = NAME | VENDOR | VERSION | RUNNING | DEFVER | ENGVER

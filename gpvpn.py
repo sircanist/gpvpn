@@ -298,6 +298,9 @@ def parse_hip_overrides(text):
         if key == "anti-malware":
             parts = [p.strip() for p in value.split("|")] + [""] * 6
             ov.setdefault("anti-malware", []).append(parts[:6])
+        elif key == "firewall" and "|" in value:
+            parts = [p.strip() for p in value.split("|")] + [""] * 4
+            ov.setdefault("firewall-products", []).append(parts[:4])
         elif key:
             ov[key] = value
     return ov
@@ -419,7 +422,10 @@ def hip_report(cookie="", ip="", ipv6="", md5=""):
         add(e, "enc-state", state)
 
     lst = category("firewall")
-    if "firewall" in ov:
+    if ov.get("firewall-products"):
+        for name, vendor, version, enabled in ov["firewall-products"]:
+            add(product(lst, name, version, vendor), "is-enabled", enabled or "no")
+    elif "firewall" in ov:
         add(product(lst, "firewalld", rpm("firewalld") or "n/a", "Red Hat, Inc."),
             "is-enabled", ov["firewall"])
     elif rpm("firewalld"):
