@@ -64,6 +64,14 @@ class HipOverrides(unittest.TestCase):
         self.assertIn('version="9.9.9"', xml)
         self.assertIn("<is-enabled>yes</is-enabled>", xml)
 
+    def test_cryptsetup_and_dnf_version_override(self):
+        ov = {"cryptsetup-version": "2.3.3", "dnf-version": "4.2.23",
+              "patch-management": "yes"}
+        with mock.patch.object(gpvpn, "hip_overrides", return_value=ov):
+            xml = gpvpn.hip_report()
+        self.assertIn('name="cryptsetup" version="2.3.3"', xml)
+        self.assertIn('name="Dandified Yum" version="4.2.23"', xml)
+
     def test_firewall_products_override(self):
         ov = {"firewall-products": [
             ["IPTables", "IPTables", "1.8.4", "no"],

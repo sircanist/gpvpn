@@ -408,8 +408,9 @@ def hip_report(cookie="", ip="", ipv6="", md5=""):
 
     lst = category("disk-encryption")
     drives = [(m, encrypted(m)) for m in ("/", "/home")]
-    i = product(lst, "cryptsetup", rpm("cryptsetup") or rpm("cryptsetup-libs") or "n/a",
-                "GitLab Inc.")
+    i = product(lst, "cryptsetup",
+                ov.get("cryptsetup-version") or rpm("cryptsetup") or rpm("cryptsetup-libs")
+                or "n/a", "GitLab Inc.")
     box = add(i, "drives")
     if "disk-encryption" in ov:
         drives = [("/", ov["disk-encryption"]), ("/home", ov["disk-encryption"])]
@@ -433,11 +434,12 @@ def hip_report(cookie="", ip="", ipv6="", md5=""):
             active("firewalld.service"))
 
     lst = category("patch-management")
+    dnf_ver = ov.get("dnf-version") or rpm("dnf")
     if "patch-management" in ov:
-        add(product(lst, "Dandified Yum", rpm("dnf") or "n/a", "Red Hat, Inc."),
+        add(product(lst, "Dandified Yum", dnf_ver or "n/a", "Red Hat, Inc."),
             "is-enabled", ov["patch-management"])
-    elif rpm("dnf"):
-        add(product(lst, "Dandified Yum", rpm("dnf"), "Red Hat, Inc."), "is-enabled",
+    elif dnf_ver:
+        add(product(lst, "Dandified Yum", dnf_ver, "Red Hat, Inc."), "is-enabled",
             active("dnf-automatic.timer"))
     # missing-patches is left out: an empty one would claim there are none
     category("data-loss-prevention")
