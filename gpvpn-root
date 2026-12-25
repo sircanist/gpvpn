@@ -1,0 +1,26 @@
+#!/bin/bash -p
+# Root-owned helper so sudo can allow this one VPN without a password.
+# usage: gpvpn-root COOKIE_TYPE   (login cookie on stdin)
+# Settings come from /etc/gpvpn.conf, which must be writable by root only.
+set -eu
+CONF=/etc/gpvpn.conf
+MODE=gateway
+VERSION=5.1.5-8
+
+if [ "$(stat -Lc '%u' "$CONF")" != 0 ] || [ -n "$(find -L "$CONF" -perm /022)" ]; then
+  echo "$CONF must be owned by root and writable only by root" >&2; exit 1
+fi
+. "$CONF"
+: "${HOST:?}" "${VPN_USER:?}" "${LOCAL_USER:?}" "${HIP_SCRIPT:?}"
+
+[ "$#" -eq 1 ] && [ "${SUDO_USER:-}" = "$LOCAL_USER" ] ||
+  { echo "Not allowed" >&2; exit 1; }
+case "$1" in
+  token|prelogin-cookie|portal-userauthcookie) ;;
+  *) echo "Bad cookie type" >&2; exit 1 ;;
+esac
+
+exec /usr/sbin/openconnect --protocol=gp --os=linux-64 \
+  --user="$VPN_USER" --usergroup="$MODE:$1" --version-string="$VERSION" \
+  --csd-user="$LOCAL_USER" --csd-wrapper="$HIP_SCRIPT" \
+  --passwd-on-stdin "$HOST"
