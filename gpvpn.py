@@ -27,6 +27,8 @@ SOCK = os.path.join(RUNTIME, "gpvpn.sock")
 # Optional root helper, used once /etc/gpvpn.conf exists (see README)
 WRAPPERS = ("/usr/local/sbin/gpvpn-root", "/usr/libexec/gpvpn-root")
 WRAPPER_CONF = "/etc/gpvpn.conf"
+# Optional root-owned file of HIP report overrides (see README)
+HIP_CONF = "/etc/gpvpn-hip.conf"
 ME = Path(__file__).resolve()
 # Installed by the system image: read-only, launchers are already in place
 SYSTEM = ME.is_relative_to("/usr") and not ME.is_relative_to("/usr/local")
@@ -34,12 +36,19 @@ HOST_RE = r"[A-Za-z0-9][A-Za-z0-9.-]*(:\d+)?"
 NAME_RE = r"[a-z0-9][a-z0-9-]{0,30}"
 VERSION_RE = r"[0-9][0-9.-]*"
 CONFIG = Path(pwd.getpwuid(os.getuid()).pw_dir) / ".config/gpvpn.json"
-DEFAULT_VERSION = "5.1.5-8"  # openconnect 9.12's own default
+DEFAULT_VERSION = "6.3.3-619"
 
 
 def b64(text):
     text = urllib.parse.unquote(text).strip()
     return base64.b64decode(text + "=" * (-len(text) % 4)).decode()
+
+
+def os_name():
+    for line in Path("/etc/os-release").read_text().splitlines():
+        if line.startswith("PRETTY_NAME="):
+            return "Linux " + line.partition("=")[2].strip("\"'")
+    return "Linux"
 
 
 def prelogin(host, portal):
@@ -234,14 +243,98 @@ def encrypted(mount):
     return bool(tree) and all(map(crypt, tree))
 
 
+def interfaces():
+    """Physical-looking interfaces with an address, the default route's first."""
+    nics = [n for n in json.loads(out("ip", "-j", "addr") or "[]")
+            if n.get("link_type") == "ether" and n.get("addr_info")]
+    default = {r.get("dev") for r in json.loads(out("ip", "-j", "route", "show", "default") or "[]")}
+    return sorted(nics, key=lambda n: n["ifname"] not in default)
+
+
+def addresses(nic, family):
+    return [a["local"] for a in nic["addr_info"] if a.get("family") == family and a.get("local")]
+
+
+def computer_domain():
+    realm = (out("realm", "list", "--name-only") or "").splitlines()
+    return realm[0] if realm else out("dnsdomainname") or ""
+
+
+def cortex_xdr():
+    """(version, "yes" or "no" for running) of the Cortex XDR agent, or None.
+
+    cytool needs root, so this looks at the agent's version file and at its main
+    process, pmd, running as root."""
+    base = Path("/opt/traps")
+    try:
+        if not base.is_dir():
+            return None
+        m = re.search(r"-(\d+(?:\.\d+)+)", (base / "version.txt").read_text())
+        version = m[1] if m else ""
+    except OSError:
+        version = ""  # installed, but not readable for normal users
+    running = "no"
+    for proc in Path("/proc").glob("[0-9]*"):
+        try:
+            if (proc.stat().st_uid == 0 and (proc / "cmdline").read_bytes()
+                    .split(b"\0")[0] == b"/opt/traps/bin/pmd"):
+                running = "yes"
+                break
+        except OSError:
+            continue
+    return version, running
+
+
+def parse_hip_overrides(text):
+    """Field overrides from the config text. 'anti-malware' may repeat and is
+    stored as a list of [name, vendor, version, running]; the rest are strings."""
+    ov = {}
+    for line in text.splitlines():
+        line = line.split("#", 1)[0].strip()
+        if not line or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key, value = key.strip(), value.strip()
+        if key == "anti-malware":
+            parts = [p.strip() for p in value.split("|")] + [""] * 6
+            ov.setdefault("anti-malware", []).append(parts[:6])
+        elif key == "firewall" and "|" in value:
+            parts = [p.strip() for p in value.split("|")] + [""] * 4
+            ov.setdefault("firewall-products", []).append(parts[:4])
+        elif key:
+            ov[key] = value
+    return ov
+
+
+def hip_overrides():
+    """Read HIP_CONF if present. It must be owned by root and writable only by
+    root, so that only an administrator can change what the report says."""
+    try:
+        st = os.stat(HIP_CONF)
+    except FileNotFoundError:
+        return {}
+    if st.st_uid != 0 or st.st_mode & 0o022:
+        print(f"Ignoring {HIP_CONF}: it must be owned by root and not writable "
+              "by anyone else", file=sys.stderr)
+        return {}
+    return parse_hip_overrides(Path(HIP_CONF).read_text())
+
+
 def hip_report(cookie="", ip="", ipv6="", md5=""):
     c = {k: v[0] for k, v in urllib.parse.parse_qs(cookie).items()}
+    ov = hip_overrides()
+    if ov:
+        print(f"HIP: {len(ov)} field(s) overridden from {HIP_CONF}", file=sys.stderr)
     now = datetime.now()
-    osr = dict(l.split("=", 1) for l in Path("/etc/os-release").read_text().splitlines()
-               if "=" in l)
-    os_name = "Linux " + osr.get("PRETTY_NAME", "").strip("\"'")
-    host = c.get("computer") or socket.gethostname()
-    host_id = str(uuid.UUID(Path("/etc/machine-id").read_text().strip()))
+    nics = interfaces()
+    domain = ov.get("domain", computer_domain())
+    if nics:  # the local address, as the official client reports
+        ip = next(iter(addresses(nics[0], "inet")), "")
+        ipv6 = next(iter(addresses(nics[0], "inet6")), "")
+    host = ov.get("host-name") or c.get("computer") or socket.gethostname()
+    host_id = ov.get("host-id") or str(uuid.UUID(Path("/etc/machine-id").read_text().strip()))
+    version = ov.get("client-version", VERSION)
+    osn = ov.get("os", os_name())
 
     def add(parent, tag, text=None, **attrs):
         e = ET.SubElement(parent, tag, attrs)
@@ -256,7 +349,7 @@ def hip_report(cookie="", ip="", ipv6="", md5=""):
     root = ET.Element("hip-report", name="hip-report")
     for tag, text in (
             ("md5-sum", md5), ("user-name", c.get("user", "")),
-            ("domain", c.get("domain", "")), ("host-name", host),
+            ("domain", domain), ("host-name", host),
             ("host-id", host_id), ("ip-address", ip), ("ipv6-address", ipv6),
             ("generate-time", now.strftime("%m/%d/%Y %H:%M:%S")),
             ("hip-report-version", "4")):
@@ -265,59 +358,88 @@ def hip_report(cookie="", ip="", ipv6="", md5=""):
 
     info = add(cats, "entry", name="host-info")
     for tag, text in (
-            ("client-version", VERSION), ("os", os_name), ("os-vendor", "Linux"),
-            ("domain", c.get("domain", "")), ("host-name", host), ("host-id", host_id)):
+            ("client-version", version), ("os", osn), ("os-vendor", "Linux"),
+            ("domain", domain), ("host-name", host), ("host-id", host_id)):
         add(info, tag, text)
     nets = add(info, "network-interface")
-    for nic in json.loads(out("ip", "-j", "addr") or "[]"):
-        if nic.get("link_type") != "ether" or not nic.get("addr_info"):
-            continue
+    for nic in nics:
         e = add(nets, "entry", name=nic["ifname"])
         add(e, "description", nic["ifname"])
-        add(e, "mac-address", nic["address"].replace(":", "-"))
+        add(e, "mac-address", nic["address"])
         for tag, family in (("ip-address", "inet"), ("ipv6-address", "inet6")):
             box = add(e, tag)
-            for a in nic["addr_info"]:
-                if a.get("family") == family and a.get("local"):
-                    add(box, "entry", name=a["local"])
+            for address in addresses(nic, family):
+                add(box, "entry", name=address)
 
     def category(name):
         return add(add(cats, "entry", name=name), "list")
 
-    clam = rpm("clamav")
-    defs = max((f.stat().st_mtime for f in Path("/var/lib/clamav").glob("daily.c?d")),
-               default=None) if clam and os.access("/var/lib/clamav", os.X_OK) else None
-    for name in ("antivirus", "anti-malware"):
-        lst = category(name)
+    lst = category("anti-malware")
+    today = {"datemon": f"{now:%m}", "dateday": f"{now:%d}", "dateyear": f"{now:%Y}"}
+
+    def anti_malware(name, vendor, version, running="yes", defver="", engver="", dates=None):
+        # Same attribute shape as GlobalProtect-openconnect's Linux entries.
+        attrs = {"prodType": "3", "osType": "1", "engver": engver, **(dates or today)}
+        if defver:
+            attrs["defver"] = defver
+        i = product(lst, name, version, vendor, **attrs)
+        add(i, "real-time-protection", running or "yes")
+        add(i, "last-full-scan-time", "n/a")
+
+    if "anti-malware" in ov:
+        for name, vendor, version, running, defver, engver in ov["anti-malware"]:
+            anti_malware(name, vendor, version, running, defver, engver)
+    else:
+        xdr = cortex_xdr()
+        if xdr:
+            anti_malware("Cortex XDR", "Palo Alto Networks, Inc.", xdr[0], xdr[1])
+        # "ClamAV 1.4.3/27850/Thu Dec 24 ...": program, definitions, their date
+        clam = re.match(r"ClamAV ([^/\s]+)(?:/(\d+)/(.+))?", out("clamscan", "--version") or "")
         if clam:
-            d = datetime.fromtimestamp(defs) if defs else None
-            i = product(lst, "ClamAV", clam, "Cisco Systems, Inc.", **({
-                "dateday": f"{d:%d}", "datemon": f"{d:%m}", "dateyear": f"{d:%Y}"} if d else {}))
-            add(i, "real-time-protection", active("clamav-clamonacc.service"))
-            add(i, "last-full-scan-time", "n/a")
+            dates = None
+            try:
+                d = datetime.strptime(" ".join((clam[3] or "").split()), "%a %b %d %H:%M:%S %Y")
+                dates = {"datemon": f"{d:%m}", "dateday": f"{d:%d}", "dateyear": f"{d:%Y}"}
+            except ValueError:
+                pass
+            anti_malware("ClamAV", "Cisco Systems, Inc.", clam[1],
+                         active("clamav-clamonacc.service"), defver=clam[2] or "", dates=dates)
     category("disk-backup")
 
     lst = category("disk-encryption")
     drives = [(m, encrypted(m)) for m in ("/", "/home")]
-    i = product(lst, "cryptsetup", rpm("cryptsetup") or rpm("cryptsetup-libs") or "n/a",
-                "GitLab Inc.")
+    i = product(lst, "cryptsetup",
+                ov.get("cryptsetup-version") or rpm("cryptsetup") or rpm("cryptsetup-libs")
+                or "n/a", "GitLab Inc.")
     box = add(i, "drives")
+    if "disk-encryption" in ov:
+        drives = [("/", ov["disk-encryption"]), ("/home", ov["disk-encryption"])]
+    else:
+        drives = [(m, "encrypted" if s else "unencrypted")
+                  for m, s in drives if s is not None]
     for mount, state in drives:
-        if state is not None:
-            e = add(box, "entry")
-            add(e, "drive-name", mount)
-            add(e, "enc-state", "encrypted" if state else "unencrypted")
+        e = add(box, "entry")
+        add(e, "drive-name", mount)
+        add(e, "enc-state", state)
 
     lst = category("firewall")
-    version = rpm("firewalld")
-    if version:
-        add(product(lst, "firewalld", version, "Red Hat, Inc."), "is-enabled",
+    if ov.get("firewall-products"):
+        for name, vendor, version, enabled in ov["firewall-products"]:
+            add(product(lst, name, version, vendor), "is-enabled", enabled or "no")
+    elif "firewall" in ov:
+        add(product(lst, "firewalld", rpm("firewalld") or "n/a", "Red Hat, Inc."),
+            "is-enabled", ov["firewall"])
+    elif rpm("firewalld"):
+        add(product(lst, "firewalld", rpm("firewalld"), "Red Hat, Inc."), "is-enabled",
             active("firewalld.service"))
 
     lst = category("patch-management")
-    version = rpm("dnf")
-    if version:
-        add(product(lst, "Dandified Yum", version, "Red Hat, Inc."), "is-enabled",
+    dnf_ver = ov.get("dnf-version") or rpm("dnf")
+    if "patch-management" in ov:
+        add(product(lst, "Dandified Yum", dnf_ver or "n/a", "Red Hat, Inc."),
+            "is-enabled", ov["patch-management"])
+    elif dnf_ver:
+        add(product(lst, "Dandified Yum", dnf_ver, "Red Hat, Inc."), "is-enabled",
             active("dnf-automatic.timer"))
     # missing-patches is left out: an empty one would claim there are none
     category("data-loss-prevention")

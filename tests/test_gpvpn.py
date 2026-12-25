@@ -38,6 +38,78 @@ class Encryption(unittest.TestCase):
         self.assertFalse(self.check([]))
 
 
+class HipOverrides(unittest.TestCase):
+    def test_parse(self):
+        ov = gpvpn.parse_hip_overrides(
+            "# a comment\n"
+            "client-version = 6.3.3-619\n"
+            "disk-encryption = encrypted   # inline comment\n"
+            "anti-malware = Cortex XDR | Palo Alto Networks, Inc. | 8.9.0 | yes\n"
+            "anti-malware = ClamAV | Cisco\n")
+        self.assertEqual(ov["client-version"], "6.3.3-619")
+        self.assertEqual(ov["disk-encryption"], "encrypted")
+        self.assertEqual(ov["anti-malware"], [
+            ["Cortex XDR", "Palo Alto Networks, Inc.", "8.9.0", "yes", "", ""],
+            ["ClamAV", "Cisco", "", "", "", ""]])
+
+    def test_report_applies_overrides(self):
+        ov = {"host-name": "OVHOST", "disk-encryption": "encrypted",
+              "firewall": "yes",
+              "anti-malware": [["Cortex XDR", "PAN", "9.9.9", "yes", "", ""]]}
+        with mock.patch.object(gpvpn, "hip_overrides", return_value=ov):
+            xml = gpvpn.hip_report()
+        self.assertIn("OVHOST", xml)
+        self.assertIn("<enc-state>encrypted</enc-state>", xml)
+        self.assertNotIn("unencrypted", xml)
+        self.assertIn('version="9.9.9"', xml)
+        self.assertIn("<is-enabled>yes</is-enabled>", xml)
+
+    def test_cryptsetup_and_dnf_version_override(self):
+        ov = {"cryptsetup-version": "2.3.3", "dnf-version": "4.2.23",
+              "patch-management": "yes"}
+        with mock.patch.object(gpvpn, "hip_overrides", return_value=ov):
+            xml = gpvpn.hip_report()
+        self.assertIn('name="cryptsetup" version="2.3.3"', xml)
+        self.assertIn('name="Dandified Yum" version="4.2.23"', xml)
+
+    def test_firewall_products_override(self):
+        ov = {"firewall-products": [
+            ["IPTables", "IPTables", "1.8.4", "no"],
+            ["nftables", "The Netfilter Project", "0.9.3", "n/a"]]}
+        with mock.patch.object(gpvpn, "hip_overrides", return_value=ov):
+            xml = gpvpn.hip_report()
+        self.assertIn('name="IPTables"', xml)
+        self.assertIn('name="nftables"', xml)
+        self.assertIn("<is-enabled>n/a</is-enabled>", xml)
+        self.assertNotIn("firewalld", xml)
+
+    def test_firewall_pipe_parses_as_product(self):
+        ov = gpvpn.parse_hip_overrides(
+            "firewall = IPTables | IPTables | 1.8.4 | no\n")
+        self.assertEqual(ov["firewall-products"], [["IPTables", "IPTables", "1.8.4", "no"]])
+        self.assertNotIn("firewall", ov)
+
+    def test_firewall_yes_still_simple(self):
+        ov = gpvpn.parse_hip_overrides("firewall = yes\n")
+        self.assertEqual(ov["firewall"], "yes")
+        self.assertNotIn("firewall-products", ov)
+
+    def test_anti_malware_has_yuezk_shape(self):
+        ov = {"anti-malware": [["Sentinel Agent", "SentinelOne", "25.3", "yes", "", ""]]}
+        with mock.patch.object(gpvpn, "hip_overrides", return_value=ov):
+            xml = gpvpn.hip_report()
+        for attr in ('name="Sentinel Agent"', 'vendor="SentinelOne"',
+                     'prodType="3"', 'osType="1"', "datemon=", "dateday=", "dateyear="):
+            self.assertIn(attr, xml)
+        self.assertNotIn("Cortex XDR", xml)
+
+
+class CortexXdr(unittest.TestCase):
+    def test_absent(self):
+        with mock.patch.object(gpvpn.Path, "is_dir", return_value=False):
+            self.assertIsNone(gpvpn.cortex_xdr())
+
+
 class Bookmark(unittest.TestCase):
     def test_links_pick_saved_vpns_only(self):
         vpns = {"split": {"host": "a.example"}, "full": {"host": "b.example"}}

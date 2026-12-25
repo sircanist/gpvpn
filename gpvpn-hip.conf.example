@@ -1,0 +1,33 @@
+# HIP report overrides. Copy to /etc/gpvpn-hip.conf (root:root, mode 644).
+# Only root may edit it, so that only an administrator decides what the report
+# says. Any field set here replaces the measured one; anything left out stays
+# measured. "gpvpn hip" shows the result; "gpvpn connect" uses the same file.
+# Whenever any override is active, gpvpn prints a line naming how many.
+
+#client-version = 6.3.3-619
+#os = Linux AlmaLinux 10.0
+#host-name = my-host
+#host-id = 12345678-1234-1234-1234-123456789abc
+#domain = corp.example.com
+
+#disk-encryption = encrypted        # or: unencrypted (applies to / and /home)
+#cryptsetup-version = 2.3.3          # version string reported for cryptsetup
+#firewall = yes                     # or: no (one firewalld entry)
+# Or list explicit firewall products (repeatable); ENABLED is yes, no or n/a:
+# firewall = NAME | VENDOR | VERSION | ENABLED
+#firewall = IPTables | IPTables | 1.8.4 | no
+#firewall = nftables | The Netfilter Project | 0.9.3 | n/a
+#patch-management = yes             # or: no
+#dnf-version = 4.2.23               # version string reported for Dandified Yum
+
+# anti-malware = NAME | VENDOR | VERSION | RUNNING | DEFVER | ENGVER
+#   RUNNING is yes or no; DEFVER and ENGVER are optional. Fields use "|"
+#   because vendor names contain commas. The entry gets the same attribute
+#   shape (prodType, osType, date) as GlobalProtect-openconnect's report.
+#   When present, these replace the detected products. Repeat for several.
+#anti-malware = Cortex XDR | Palo Alto Networks, Inc. | 8.9.0 | yes
+# The four products GlobalProtect-openconnect reports on Linux:
+#anti-malware = Sentinel Agent | SentinelOne | 25.3.4.8365 | yes
+#anti-malware = Microsoft Defender ATP | Microsoft Corporation | 101.98.84 | yes | 1.1.24010.10 | 1.1.24010.10
+#anti-malware = ClamAV | Cisco Systems, Inc. | 1.4.3 | no | 27850
+#anti-malware = Bitdefender Endpoint Security Tools | Bitdefender | 7.10.0 | yes | 7.101851 | 7.101851

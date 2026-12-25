@@ -5,7 +5,7 @@
 # Settings come from /etc/gpvpn.conf, which must be writable by root only.
 set -eu
 CONF=/etc/gpvpn.conf
-VERSION=5.1.5-8
+VERSION=6.3.3-619
 HIP_SCRIPT=/usr/bin/gpvpn
 
 if [ "$(stat -Lc '%u' "$CONF")" != 0 ] || [ -n "$(find -L "$CONF" -perm /022)" ]; then

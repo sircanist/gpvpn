@@ -42,10 +42,57 @@ Everything reported about the computer is measured. See exactly what is sent:
 
     gpvpn hip
 
-- Only ClamAV is detected as antivirus.
+- Cortex XDR and ClamAV are detected; other security software is not.
+  For Cortex XDR, "real-time protection" means its main process is running:
+  its own status command needs root. The product and vendor names are not
+  confirmed against an official client's report yet.
 - Missing patches are not reported.
-- openconnect 9.12 always sends app version `5.1.5-8` when connecting. The
-  chosen version appears only in the host report.
+- The client version is in the host report only. openconnect 9.12 always sends
+  user agent `PAN GlobalProtect`, app version `5.1.5-8` and OS version
+  `linux-64`, and ignores its own `--useragent` option for GlobalProtect.
+
+## Overriding the HIP report
+
+To iterate on what the VPN's HIP check accepts, put overrides in a root-owned
+`/etc/gpvpn-hip.conf` (see `gpvpn-hip.conf.example`). Any field set there
+replaces the measured one; everything else stays measured. Anti-malware entries take the form `NAME | VENDOR | VERSION | RUNNING | DEFVER
+| ENGVER` (the last two optional) and are emitted with the same attribute shape
+GlobalProtect-openconnect uses, so you can reproduce its products and values
+(SentinelOne, Microsoft Defender ATP, ClamAV, Bitdefender). It applies to both
+`gpvpn hip` and `gpvpn connect`, and whenever any override is active gpvpn
+prints a line to the terminal naming how many fields were overridden, so an
+override file is never in effect unnoticed. Only root can edit the file.
+
+## Reproducing GlobalProtect-openconnect's report
+
+The following `/etc/gpvpn-hip.conf` makes the posture-relevant values match
+[GlobalProtect-openconnect](https://github.com/yuezk/GlobalProtect-openconnect)'s
+Linux report. Fill in your own anti-malware versions, and keep only the products
+you want reported:
+
+```ini
+client-version = 6.3.3-619
+os = Linux Ubuntu 24.04.3 LTS
+disk-encryption = encrypted
+cryptsetup-version = 2.3.3
+patch-management = yes
+dnf-version = 4.2.23
+
+firewall = IPTables | IPTables | 1.8.4 | no
+firewall = nftables | The Netfilter Project | 0.9.3 | n/a
+
+anti-malware = Sentinel Agent | SentinelOne | VERSION | yes
+anti-malware = Microsoft Defender ATP | Microsoft Corporation | VERSION | yes | DEFVER | ENGVER
+anti-malware = ClamAV | Cisco Systems, Inc. | VERSION | no | DEFVER
+anti-malware = Bitdefender Endpoint Security Tools | Bitdefender | VERSION | yes | DEFVER | ENGVER
+```
+
+The anti-malware entries come out byte-for-byte like that project's (same
+attributes, `prodType="3"`, `osType="1"`, today's date; SentinelOne without
+`defver`). The only remaining difference: gpvpn's disk-encryption covers `/` and `/home`,
+whereas that project reports `/` only. Everything else — host info, anti-malware,
+firewall, patch-management, the cryptsetup and dnf version strings, and the empty
+disk-backup and data-loss-prevention lists — matches.
 
 ## Optional: no sudo password
 
