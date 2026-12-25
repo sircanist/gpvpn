@@ -8,6 +8,6 @@ D="${DESTDIR:-}"
 install -Dm 755 gpvpn.py "$D/usr/bin/gpvpn"
 install -Dm 755 gpvpn-root "$D/usr/libexec/gpvpn-root"
 install -Dm 644 -t "$D/usr/share/applications" data/open-vpn.desktop data/gpvpn-callback.desktop
-install -Dm 644 -t "$D/usr/share/doc/gpvpn" README.md gpvpn.conf.example
+install -Dm 644 -t "$D/usr/share/doc/gpvpn" README.md gpvpn.conf.example gpvpn-hip.conf.example
 install -Dm 644 -t "$D/usr/share/licenses/gpvpn" LICENSE COPYING
 [ -n "$D" ] || update-desktop-database /usr/share/applications

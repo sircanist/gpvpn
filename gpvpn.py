@@ -27,6 +27,8 @@ SOCK = os.path.join(RUNTIME, "gpvpn.sock")
 # Optional root helper, used once /etc/gpvpn.conf exists (see README)
 WRAPPERS = ("/usr/local/sbin/gpvpn-root", "/usr/libexec/gpvpn-root")
 WRAPPER_CONF = "/etc/gpvpn.conf"
+# Optional root-owned file of HIP report overrides (see README)
+HIP_CONF = "/etc/gpvpn-hip.conf"
 ME = Path(__file__).resolve()
 # Installed by the system image: read-only, launchers are already in place
 SYSTEM = ME.is_relative_to("/usr") and not ME.is_relative_to("/usr/local")
@@ -283,16 +285,53 @@ def cortex_xdr():
     return version, running
 
 
+def parse_hip_overrides(text):
+    """Field overrides from the config text. 'anti-malware' may repeat and is
+    stored as a list of [name, vendor, version, running]; the rest are strings."""
+    ov = {}
+    for line in text.splitlines():
+        line = line.split("#", 1)[0].strip()
+        if not line or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key, value = key.strip(), value.strip()
+        if key == "anti-malware":
+            parts = [p.strip() for p in value.split("|")] + ["", "", "", ""]
+            ov.setdefault("anti-malware", []).append(parts[:4])
+        elif key:
+            ov[key] = value
+    return ov
+
+
+def hip_overrides():
+    """Read HIP_CONF if present. It must be owned by root and writable only by
+    root, so that only an administrator can change what the report says."""
+    try:
+        st = os.stat(HIP_CONF)
+    except FileNotFoundError:
+        return {}
+    if st.st_uid != 0 or st.st_mode & 0o022:
+        print(f"Ignoring {HIP_CONF}: it must be owned by root and not writable "
+              "by anyone else", file=sys.stderr)
+        return {}
+    return parse_hip_overrides(Path(HIP_CONF).read_text())
+
+
 def hip_report(cookie="", ip="", ipv6="", md5=""):
     c = {k: v[0] for k, v in urllib.parse.parse_qs(cookie).items()}
+    ov = hip_overrides()
+    if ov:
+        print(f"HIP: {len(ov)} field(s) overridden from {HIP_CONF}", file=sys.stderr)
     now = datetime.now()
     nics = interfaces()
-    domain = computer_domain()
+    domain = ov.get("domain", computer_domain())
     if nics:  # the local address, as the official client reports
         ip = next(iter(addresses(nics[0], "inet")), "")
         ipv6 = next(iter(addresses(nics[0], "inet6")), "")
-    host = c.get("computer") or socket.gethostname()
-    host_id = str(uuid.UUID(Path("/etc/machine-id").read_text().strip()))
+    host = ov.get("host-name") or c.get("computer") or socket.gethostname()
+    host_id = ov.get("host-id") or str(uuid.UUID(Path("/etc/machine-id").read_text().strip()))
+    version = ov.get("client-version", VERSION)
+    osn = ov.get("os", os_name())
 
     def add(parent, tag, text=None, **attrs):
         e = ET.SubElement(parent, tag, attrs)
@@ -316,7 +355,7 @@ def hip_report(cookie="", ip="", ipv6="", md5=""):
 
     info = add(cats, "entry", name="host-info")
     for tag, text in (
-            ("client-version", VERSION), ("os", os_name()), ("os-vendor", "Linux"),
+            ("client-version", version), ("os", osn), ("os-vendor", "Linux"),
             ("domain", domain), ("host-name", host), ("host-id", host_id)):
         add(info, tag, text)
     nets = add(info, "network-interface")
@@ -334,24 +373,31 @@ def hip_report(cookie="", ip="", ipv6="", md5=""):
 
     lst = category("anti-malware")
     common = {"prodType": "3", "osType": "1", "engver": ""}
-    xdr = cortex_xdr()
-    if xdr:
-        i = product(lst, "Cortex XDR", xdr[0], "Palo Alto Networks, Inc.", defver="", **common)
-        add(i, "real-time-protection", xdr[1])
-        add(i, "last-full-scan-time", "n/a")
-    # "ClamAV 1.4.3/27850/Thu Dec 24 ...": program, definitions, their date
-    clam = re.match(r"ClamAV ([^/\s]+)(?:/(\d+)/(.+))?", out("clamscan", "--version") or "")
-    if clam:
-        when = {}
-        try:
-            d = datetime.strptime(" ".join((clam[3] or "").split()), "%a %b %d %H:%M:%S %Y")
-            when = {"dateday": f"{d:%d}", "datemon": f"{d:%m}", "dateyear": f"{d:%Y}"}
-        except ValueError:
-            pass
-        i = product(lst, "ClamAV", clam[1], "Cisco Systems, Inc.", defver=clam[2] or "",
-                    **common, **when)
-        add(i, "real-time-protection", active("clamav-clamonacc.service"))
-        add(i, "last-full-scan-time", "n/a")
+    if "anti-malware" in ov:
+        for name, vendor, ver, running in ov["anti-malware"]:
+            i = product(lst, name, ver, vendor, defver="", **common)
+            add(i, "real-time-protection", running or "yes")
+            add(i, "last-full-scan-time", "n/a")
+        xdr = clam = None
+    else:
+        xdr = cortex_xdr()
+        if xdr:
+            i = product(lst, "Cortex XDR", xdr[0], "Palo Alto Networks, Inc.", defver="", **common)
+            add(i, "real-time-protection", xdr[1])
+            add(i, "last-full-scan-time", "n/a")
+        # "ClamAV 1.4.3/27850/Thu Dec 24 ...": program, definitions, their date
+        clam = re.match(r"ClamAV ([^/\s]+)(?:/(\d+)/(.+))?", out("clamscan", "--version") or "")
+        if clam:
+            when = {}
+            try:
+                d = datetime.strptime(" ".join((clam[3] or "").split()), "%a %b %d %H:%M:%S %Y")
+                when = {"dateday": f"{d:%d}", "datemon": f"{d:%m}", "dateyear": f"{d:%Y}"}
+            except ValueError:
+                pass
+            i = product(lst, "ClamAV", clam[1], "Cisco Systems, Inc.", defver=clam[2] or "",
+                        **common, **when)
+            add(i, "real-time-protection", active("clamav-clamonacc.service"))
+            add(i, "last-full-scan-time", "n/a")
     category("disk-backup")
 
     lst = category("disk-encryption")
@@ -359,22 +405,30 @@ def hip_report(cookie="", ip="", ipv6="", md5=""):
     i = product(lst, "cryptsetup", rpm("cryptsetup") or rpm("cryptsetup-libs") or "n/a",
                 "GitLab Inc.")
     box = add(i, "drives")
+    if "disk-encryption" in ov:
+        drives = [("/", ov["disk-encryption"]), ("/home", ov["disk-encryption"])]
+    else:
+        drives = [(m, "encrypted" if s else "unencrypted")
+                  for m, s in drives if s is not None]
     for mount, state in drives:
-        if state is not None:
-            e = add(box, "entry")
-            add(e, "drive-name", mount)
-            add(e, "enc-state", "encrypted" if state else "unencrypted")
+        e = add(box, "entry")
+        add(e, "drive-name", mount)
+        add(e, "enc-state", state)
 
     lst = category("firewall")
-    version = rpm("firewalld")
-    if version:
-        add(product(lst, "firewalld", version, "Red Hat, Inc."), "is-enabled",
+    if "firewall" in ov:
+        add(product(lst, "firewalld", rpm("firewalld") or "n/a", "Red Hat, Inc."),
+            "is-enabled", ov["firewall"])
+    elif rpm("firewalld"):
+        add(product(lst, "firewalld", rpm("firewalld"), "Red Hat, Inc."), "is-enabled",
             active("firewalld.service"))
 
     lst = category("patch-management")
-    version = rpm("dnf")
-    if version:
-        add(product(lst, "Dandified Yum", version, "Red Hat, Inc."), "is-enabled",
+    if "patch-management" in ov:
+        add(product(lst, "Dandified Yum", rpm("dnf") or "n/a", "Red Hat, Inc."),
+            "is-enabled", ov["patch-management"])
+    elif rpm("dnf"):
+        add(product(lst, "Dandified Yum", rpm("dnf"), "Red Hat, Inc."), "is-enabled",
             active("dnf-automatic.timer"))
     # missing-patches is left out: an empty one would claim there are none
     category("data-loss-prevention")

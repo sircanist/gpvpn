@@ -51,6 +51,15 @@ Everything reported about the computer is measured. See exactly what is sent:
   user agent `PAN GlobalProtect`, app version `5.1.5-8` and OS version
   `linux-64`, and ignores its own `--useragent` option for GlobalProtect.
 
+## Overriding the HIP report
+
+To iterate on what the VPN's HIP check accepts, put overrides in a root-owned
+`/etc/gpvpn-hip.conf` (see `gpvpn-hip.conf.example`). Any field set there
+replaces the measured one; everything else stays measured. It applies to both
+`gpvpn hip` and `gpvpn connect`, and whenever any override is active gpvpn
+prints a line to the terminal naming how many fields were overridden, so an
+override file is never in effect unnoticed. Only root can edit the file.
+
 ## Optional: no sudo password
 
 `gpvpn-root` is a root-owned helper that fixes the servers and account, so sudo

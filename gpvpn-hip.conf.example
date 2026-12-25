@@ -1,0 +1,20 @@
+# HIP report overrides. Copy to /etc/gpvpn-hip.conf (root:root, mode 644).
+# Only root may edit it, so that only an administrator decides what the report
+# says. Any field set here replaces the measured one; anything left out stays
+# measured. "gpvpn hip" shows the result; "gpvpn connect" uses the same file.
+# Whenever any override is active, gpvpn prints a line naming how many.
+
+#client-version = 6.3.3-619
+#os = Linux AlmaLinux 10.0
+#host-name = my-host
+#host-id = 12345678-1234-1234-1234-123456789abc
+#domain = corp.example.com
+
+#disk-encryption = encrypted        # or: unencrypted (applies to / and /home)
+#firewall = yes                     # or: no
+#patch-management = yes             # or: no
+
+# anti-malware = NAME | VENDOR | VERSION | RUNNING   (RUNNING is yes or no)
+# Fields are separated by "|" because vendor names contain commas.
+# When present, these replace the detected products. Repeat for several.
+#anti-malware = Cortex XDR | Palo Alto Networks, Inc. | 8.9.0 | yes

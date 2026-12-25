@@ -38,6 +38,33 @@ class Encryption(unittest.TestCase):
         self.assertFalse(self.check([]))
 
 
+class HipOverrides(unittest.TestCase):
+    def test_parse(self):
+        ov = gpvpn.parse_hip_overrides(
+            "# a comment\n"
+            "client-version = 6.3.3-619\n"
+            "disk-encryption = encrypted   # inline comment\n"
+            "anti-malware = Cortex XDR | Palo Alto Networks, Inc. | 8.9.0 | yes\n"
+            "anti-malware = ClamAV | Cisco\n")
+        self.assertEqual(ov["client-version"], "6.3.3-619")
+        self.assertEqual(ov["disk-encryption"], "encrypted")
+        self.assertEqual(ov["anti-malware"], [
+            ["Cortex XDR", "Palo Alto Networks, Inc.", "8.9.0", "yes"],
+            ["ClamAV", "Cisco", "", ""]])
+
+    def test_report_applies_overrides(self):
+        ov = {"host-name": "OVHOST", "disk-encryption": "encrypted",
+              "firewall": "yes",
+              "anti-malware": [["Cortex XDR", "PAN", "9.9.9", "yes"]]}
+        with mock.patch.object(gpvpn, "hip_overrides", return_value=ov):
+            xml = gpvpn.hip_report()
+        self.assertIn("OVHOST", xml)
+        self.assertIn("<enc-state>encrypted</enc-state>", xml)
+        self.assertNotIn("unencrypted", xml)
+        self.assertIn('version="9.9.9"', xml)
+        self.assertIn("<is-enabled>yes</is-enabled>", xml)
+
+
 class CortexXdr(unittest.TestCase):
     def test_absent(self):
         with mock.patch.object(gpvpn.Path, "is_dir", return_value=False):
