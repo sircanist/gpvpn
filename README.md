@@ -55,8 +55,12 @@ Everything reported about the computer is measured. See exactly what is sent:
   For Cortex XDR, "real-time protection" means its main process is running:
   its own status command needs root. The product and vendor names are not
   confirmed against an official client's report yet.
-- Missing patches are not reported. Patch management is only detected for dnf,
-  so on openSUSE (zypper) that section is empty.
+- Missing patches are not reported.
+- Patch management is detected for dnf and zypper. It is reported as enabled
+  only while automatic updates are on: `dnf-automatic.timer` for dnf,
+  `os-update.timer` (package `os-update`) for zypper. The product and vendor
+  names for zypper are from OPSWAT's list, which GlobalProtect uses, but not
+  confirmed against an official client's report yet.
 - The client version is in the host report only. openconnect 9.12 always sends
   user agent `PAN GlobalProtect`, app version `5.1.5-8` and OS version
   `linux-64`, and ignores its own `--useragent` option for GlobalProtect.

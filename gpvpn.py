@@ -446,12 +446,16 @@ def hip_report(cookie="", ip="", ipv6="", md5=""):
 
     lst = category("patch-management")
     dnf_ver = ov.get("dnf-version") or rpm("dnf")
-    if "patch-management" in ov:
-        add(product(lst, "Dandified Yum", dnf_ver or "n/a", "Red Hat, Inc."),
-            "is-enabled", ov["patch-management"])
-    elif dnf_ver:
-        add(product(lst, "Dandified Yum", dnf_ver, "Red Hat, Inc."), "is-enabled",
-            active("dnf-automatic.timer"))
+    zypper_ver = rpm("zypper")
+    # "enabled" means that the distribution's own automatic update timer is on
+    managers = [("Dandified Yum", "Red Hat, Inc.", dnf_ver, "dnf-automatic.timer"),
+                ("Zypper", "SUSE LINUX GmbH", zypper_ver, "os-update.timer")]
+    if "patch-management" in ov and (dnf_ver or not zypper_ver):
+        managers = [("Dandified Yum", "Red Hat, Inc.", dnf_ver or "n/a", None)]
+    for name, vendor, version, timer in managers:
+        if version:
+            add(product(lst, name, version, vendor), "is-enabled",
+                ov["patch-management"] if "patch-management" in ov else active(timer))
     # missing-patches is left out: an empty one would claim there are none
     category("data-loss-prevention")
     ET.indent(root)

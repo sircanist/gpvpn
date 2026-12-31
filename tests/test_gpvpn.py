@@ -113,6 +113,34 @@ class HipOverrides(unittest.TestCase):
         self.assertIn('name="cryptsetup" version="2.3.3"', xml)
         self.assertIn('name="Dandified Yum" version="4.2.23"', xml)
 
+    def patching(self, installed, ov={}, timers=()):
+        with (mock.patch.object(gpvpn, "hip_overrides", return_value=ov),
+              mock.patch.object(gpvpn, "rpm", side_effect=installed.get),
+              mock.patch.object(gpvpn, "active",
+                                side_effect=lambda u: "yes" if u in timers else "no")):
+            root = gpvpn.ET.fromstring(gpvpn.hip_report().split("\n", 1)[1])
+        return [(e.find("ProductInfo/Prod").get("name"), e.find("ProductInfo/Prod").get("version"),
+                 e.findtext("ProductInfo/is-enabled"))
+                for e in root.findall(".//entry[@name='patch-management']/list/entry")]
+
+    def test_patch_management_is_measured(self):
+        dnf, zypper = {"dnf": "4.20"}, {"zypper": "1.14"}
+        self.assertEqual(self.patching({}), [])
+        self.assertEqual(self.patching(dnf, timers=["dnf-automatic.timer"]),
+                         [("Dandified Yum", "4.20", "yes")])
+        self.assertEqual(self.patching(zypper), [("Zypper", "1.14", "no")])
+        self.assertEqual(self.patching(zypper, timers=["os-update.timer"]),
+                         [("Zypper", "1.14", "yes")])
+        self.assertEqual(self.patching({**dnf, **zypper}, timers=["os-update.timer"]),
+                         [("Dandified Yum", "4.20", "no"), ("Zypper", "1.14", "yes")])
+
+    def test_patch_management_override(self):
+        ov = {"patch-management": "yes"}
+        self.assertEqual(self.patching({}, ov), [("Dandified Yum", "n/a", "yes")])
+        self.assertEqual(self.patching({"zypper": "1.14"}, ov), [("Zypper", "1.14", "yes")])
+        self.assertEqual(self.patching({"zypper": "1.14"}, {**ov, "dnf-version": "4.2.23"}),
+                         [("Dandified Yum", "4.2.23", "yes")])
+
     def test_firewall_products_override(self):
         ov = {"firewall-products": [
             ["IPTables", "IPTables", "1.8.4", "no"],
