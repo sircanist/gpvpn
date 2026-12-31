@@ -555,11 +555,9 @@ def register():
             sys.exit("Move this script to a path without spaces or symbols first")
         ME.chmod(ME.stat().st_mode & ~0o022 | 0o700)
         apps.mkdir(parents=True, exist_ok=True)
-        term = bool(shutil.which("ptyxis"))
-        start = f"{'ptyxis --new-window -- ' if term else ''}{ME} bookmark %u"
         for (name, scheme), title, cmd, terminal in zip(
                 names, ("Connect VPN", "VPN login callback"),
-                (start, f"{ME} %u"), (not term, False)):
+                (f"{ME} bookmark %u", f"{ME} %u"), (True, False)):
             (apps / f"{name}.desktop").write_text(
                 f"[Desktop Entry]\nType=Application\nName={title}\nExec={cmd}\n"
                 f"Terminal={str(terminal).lower()}\nNoDisplay=true\n"

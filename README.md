@@ -15,9 +15,8 @@ including the host report. The tunnel itself and AlmaLinux are untested.
     install -Dm 755 gpvpn.py ~/.local/bin/gpvpn
     ~/.local/bin/gpvpn setup
 
-**In a system image.** Install openconnect and `ptyxis`, then run
-`install-system.sh` as root during the build. Each user then
-runs `gpvpn setup` once.
+**In a system image.** Install openconnect, then run `install-system.sh`
+as root during the build. Each user then runs `gpvpn setup` once.
 
 ## Use
 
