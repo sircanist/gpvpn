@@ -9,7 +9,7 @@
   gpvpn connect [NAME]             log in and connect; the first VPN if left out
   gpvpn hip                        show the host report that would be sent
 
-Needs only Python 3 and openconnect. Bookmark links are myvpn://NAME.
+Needs only Python 3.9+ and openconnect. Bookmark links are myvpn://NAME.
 
 The client identifies itself as GlobalProtect, with the version set in setup. Everything the
 host report says about this computer is measured, never assumed.
@@ -30,8 +30,19 @@ WRAPPER_CONF = "/etc/gpvpn.conf"
 # Optional root-owned file of HIP report overrides (see README)
 HIP_CONF = "/etc/gpvpn-hip.conf"
 ME = Path(__file__).resolve()
-# Installed by the system image: read-only, launchers are already in place
-SYSTEM = ME.is_relative_to("/usr") and not ME.is_relative_to("/usr/local")
+
+
+def installed_for_all(me, local=Path("/usr/local")):
+    """Installed by install-system.sh: owned by root, launchers already in place.
+
+    /usr/local can be a link into /var (image-based systems), so compare real paths.
+    A copy put there by hand has no launchers and is set up per user."""
+    if me == (local / "bin/gpvpn").resolve():
+        return (local / "share/applications/open-vpn.desktop").exists()
+    return me.is_relative_to("/usr") and not me.is_relative_to("/usr/local")
+
+
+SYSTEM = installed_for_all(ME)
 HOST_RE = r"[A-Za-z0-9][A-Za-z0-9.-]*(:\d+)?"
 NAME_RE = r"[a-z0-9][a-z0-9-]{0,30}"
 VERSION_RE = r"[0-9][0-9.-]*"

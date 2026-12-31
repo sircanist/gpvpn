@@ -1,4 +1,4 @@
-import base64, json, sys, unittest
+import base64, json, os, subprocess, sys, tempfile, unittest
 from pathlib import Path
 from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -20,6 +20,47 @@ class Callback(unittest.TestCase):
         for bad in ("x", S + "!!junk", S + "cas-as=1&un=a%0Ab&token=T", S + "cas-as=1&un=a"):
             with self.subTest(bad), self.assertRaises((ValueError, KeyError)):
                 gpvpn.parse(bad)
+
+
+class Install(unittest.TestCase):
+    ROOT = Path(__file__).resolve().parents[1]
+
+    def install(self, prefix, dest):
+        return subprocess.run([self.ROOT / "install-system.sh"], capture_output=True,
+                              env={**os.environ, "PREFIX": prefix, "DESTDIR": dest})
+
+    def test_every_path_follows_the_prefix(self):
+        for prefix, helper in (("/usr", "/usr/libexec"), ("/usr/local", "/usr/local/sbin")):
+            with self.subTest(prefix), tempfile.TemporaryDirectory() as d:
+                self.assertEqual(self.install(prefix, d).returncode, 0)
+                me = f"{prefix}/bin/gpvpn"
+                self.assertTrue(os.access(d + me, os.X_OK))
+                self.assertIn(f"{helper}/gpvpn-root", gpvpn.WRAPPERS)
+                self.assertTrue(os.access(f"{d}{helper}/gpvpn-root", os.X_OK))
+                self.assertIn(f"HIP_SCRIPT={me}\n", Path(f"{d}{helper}/gpvpn-root").read_text())
+                apps = Path(f"{d}{prefix}/share/applications")
+                start = (apps / "open-vpn.desktop").read_text()
+                self.assertIn(f"\nExec={me} bookmark %u\nTerminal=true\n", start)
+                self.assertIn(f"\nExec={me} %u\n", (apps / "gpvpn-callback.desktop").read_text())
+
+    def test_other_prefix_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertNotEqual(self.install("/opt/x", d).returncode, 0)
+            self.assertEqual(os.listdir(d), [])
+
+    def test_installed_for_all(self):
+        self.assertTrue(gpvpn.installed_for_all(Path("/usr/bin/gpvpn")))
+        self.assertFalse(gpvpn.installed_for_all(Path("/home/u/.local/bin/gpvpn")))
+        with tempfile.TemporaryDirectory() as d:  # /usr/local as a link into /var
+            real, local = Path(d).resolve() / "var", Path(d) / "local"
+            (real / "bin").mkdir(parents=True)
+            (real / "bin/gpvpn").touch()
+            local.symlink_to(real)
+            me = (local / "bin/gpvpn").resolve()
+            self.assertFalse(gpvpn.installed_for_all(me, local))
+            (real / "share/applications").mkdir(parents=True)
+            (real / "share/applications/open-vpn.desktop").touch()
+            self.assertTrue(gpvpn.installed_for_all(me, local))
 
 
 class Encryption(unittest.TestCase):

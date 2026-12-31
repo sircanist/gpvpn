@@ -2,7 +2,7 @@
 
 Connect to a GlobalProtect VPN from a browser bookmark: SAML login happens in
 your normal browser (Flatpak Firefox included), then plain `openconnect` runs
-the tunnel. Needs only Python 3 and openconnect.
+the tunnel. Needs only Python 3.9 or newer and openconnect.
 
 **Status:** tested with openconnect 9.12 against a mock server, up to and
 including the host report. The tunnel itself and AlmaLinux are untested.
@@ -15,8 +15,18 @@ including the host report. The tunnel itself and AlmaLinux are untested.
     install -Dm 755 gpvpn.py ~/.local/bin/gpvpn
     ~/.local/bin/gpvpn setup
 
+**For all users, in /usr/local.** For example on openSUSE Leap 16:
+
+    sudo zypper install openconnect desktop-file-utils
+    sudo env PREFIX=/usr/local ./install-system.sh
+
+Each user then runs `gpvpn setup` once. Run the script again to update. Leap 15
+is too old: its `/usr/bin/python3` is Python 3.6.
+
 **In a system image.** Install openconnect, then run `install-system.sh`
-as root during the build. Each user then runs `gpvpn setup` once.
+as root during the build; it installs into `/usr`. Each user then runs
+`gpvpn setup` once. Don't use `/usr/local` here: on image-based systems it is
+often a link into `/var`, which image updates don't touch.
 
 ## Use
 
@@ -45,7 +55,8 @@ Everything reported about the computer is measured. See exactly what is sent:
   For Cortex XDR, "real-time protection" means its main process is running:
   its own status command needs root. The product and vendor names are not
   confirmed against an official client's report yet.
-- Missing patches are not reported.
+- Missing patches are not reported. Patch management is only detected for dnf,
+  so on openSUSE (zypper) that section is empty.
 - The client version is in the host report only. openconnect 9.12 always sends
   user agent `PAN GlobalProtect`, app version `5.1.5-8` and OS version
   `linux-64`, and ignores its own `--useragent` option for GlobalProtect.
@@ -97,7 +108,7 @@ disk-backup and data-loss-prevention lists — matches.
 
 `gpvpn-root` is a root-owned helper that fixes the servers and account, so sudo
 can allow it without allowing openconnect in general. `install-system.sh` puts
-it in `/usr/libexec`; otherwise:
+it in `/usr/libexec`, or in `/usr/local/sbin` with `PREFIX=/usr/local`; otherwise:
 
     sudo install -o root -g root -m 755 gpvpn-root /usr/local/sbin/gpvpn-root
 
